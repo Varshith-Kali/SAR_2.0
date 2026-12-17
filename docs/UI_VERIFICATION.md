@@ -87,3 +87,7 @@ Chrome responsive emulation checked 390px and 360px widths (655–667px viewport
 A partial manual horizontal scroll stayed at its intermediate position after a later observation, without snapping back. Dimension navigation settled on the selected group, and the canvas retained its height. The page scrolls vertically on mobile while the pattern canvas and workbook preview scroll horizontally inside their containers.
 
 The mobile Excel action downloaded RITM7884499_Rev1_SAR_Pattern_Review (1).xlsx (29,975 bytes). The browser console showed no application errors; its sole warning was WindowMode detection. Type checks, scope/mapping tests, six XLSX scenarios and the production chunk budget passed. These are representative emulated-mobile checks, not physical-device or exhaustive browser certification.
+
+## Discovery header overlap fix
+
+The dimension name and subtitle now share one sticky caption. Previously only the name was sticky, so it collided with the right-aligned subtitle as the group scrolled off screen. Desktop and 360px Chrome emulation checks exercised the WHERE/WHAT boundary and partial trailing headers without text overlap. Free horizontal scrolling is unchanged. Type checks, all scope/mapping and XLSX tests, and the production build budget passed.

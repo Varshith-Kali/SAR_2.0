@@ -114,7 +114,7 @@ export const PreliminaryChecklistView: React.FC<Props> = ({ sar, definition, act
           {PATTERN_FRAMES.map(f => {
             const entry = f.dimension === 'WHAT' ? ['P1', 'P19'] : f.dimension === 'HOW' ? ['P13'] : [];
             const ids = [...entry, ...f.core, ...f.context.filter(id => !entry.includes(id))].filter(id => visible.has(id));
-            return <section key={f.dimension} className="pattern-dimension-group" data-pattern-dimension={f.dimension}><div className="pattern-dimension-heading"><strong>{f.dimension}</strong><span>{f.title}</span></div><div className="pattern-board">{ids.map(id => renderLane(id))}</div></section>;
+            return <section key={f.dimension} className="pattern-dimension-group" data-pattern-dimension={f.dimension}><div className="pattern-dimension-heading"><span className="pattern-dimension-caption"><strong>{f.dimension}</strong><span>{f.title}</span></span></div><div className="pattern-board">{ids.map(id => renderLane(id))}</div></section>;
           })}
         </div>
     </div>
