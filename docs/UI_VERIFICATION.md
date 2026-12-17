@@ -71,3 +71,9 @@ Review/architecture share the selected-pattern summary. Four workbook preview ta
 Automated verification includes six legacy scope scenarios, thirty v5 validations, five pattern backtests, fifty parallel-option mapping checks, stale cloud-selection suppression, explicit minor-change scope, two-field request gates, persistence, AI context, printable pattern summary and four-sheet exports. Run npm test, npm run lint and npm run build. The production build retains the large-main-chunk warning.
 
 No deployment, live-provider AI generation or GitHub push was performed. These are representative viewport checks, not an exhaustive device/browser compatibility claim.
+
+## Current theme and naming update
+
+Workflow labels, related headings, navigation actions and command shortcuts now use Security Review Checklist and Security Pattern. The explanatory discovery-scope note is removed from the pattern page. Discovery renders the same shared application footer as the other sections.
+
+Dark mode uses charcoal surfaces, neutral text, crimson headers and soft crimson selection accents. Desktop Chrome inspection confirmed the updated navigation, pattern cards, absence of the removed note and visible Discovery footer. This update did not repeat mobile browser verification. Type checks, checklist/mapping tests, six native XLSX scenarios and the production build budget passed. Earlier entries above describe historical revisions.

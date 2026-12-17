@@ -293,7 +293,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {onBackToFlow && <button type="button" className="sar-glass-btn px-3 py-2 rounded-lg text-xs" onClick={onBackToFlow}>Back to architecture</button>}
+            {onBackToFlow && <button type="button" className="sar-glass-btn px-3 py-2 rounded-lg text-xs" onClick={onBackToFlow}>Back to Security Pattern</button>}
             <span className="px-2.5 py-1 rounded-lg bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 font-mono text-[11px] font-semibold text-zinc-700 dark:text-zinc-300">
               {sar.displayId}
             </span>

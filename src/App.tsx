@@ -383,7 +383,7 @@ export default function App() {
       } else if (gates.canAccessPreliminary) {
         pushToast(
           'Step 3 Locked',
-          `Complete Preliminary Discovery (${gates.missingPreliminaryCodes.length} remaining) to view Architecture Flow.`,
+          `Complete Preliminary Discovery (${gates.missingPreliminaryCodes.length} remaining) to view the Security Pattern.`,
           'warning'
         );
         setActivePrelimStage(gates.maxUnlockedStage);
@@ -961,7 +961,7 @@ export default function App() {
                   scrollToPageTop();
                   setActiveView('flow');
                   pushToast(
-                    'Architecture Flow Ready',
+                    'Security Pattern Ready',
                     'Synthesized 1-view WHAT · WHO · HOW · WHERE flow from your Preliminary Checklist.',
                     'success'
                   );
@@ -1046,7 +1046,7 @@ export default function App() {
       /></Suspense>}
 
       {/* SINGLE-LINE FOOTER */}
-      <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-6 py-4 mt-12">
+      <footer className="app-footer">
         <div className="max-w-[1360px] mx-auto text-center text-xs font-medium text-zinc-600 dark:text-zinc-400">
           ISG&apos;s Security Architecture Checklist
         </div>
@@ -1158,11 +1158,11 @@ export default function App() {
                       action: () => handleNavigatePhase(activeSar, 'preliminary'),
                     },
                     {
-                      label: 'Jump to Step 2: Checklist',
+                      label: 'Jump to Step 2: Security Review Checklist',
                       action: () => handleNavigatePhase(activeSar, 'modules'),
                     },
                     {
-                      label: 'Jump to Step 3: Architecture Flow (WHAT · WHO · HOW · WHERE)',
+                      label: 'Jump to Step 3: Security Pattern',
                       action: () => handleNavigatePhase(activeSar, 'flow'),
                     },
                     {

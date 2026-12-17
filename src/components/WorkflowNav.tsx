@@ -9,8 +9,8 @@ export function WorkflowNav({ active, gates, onNavigate }: {
 }) {
   const steps = [
     { id: 'preliminary' as const, label: 'Discovery', complete: gates.preliminaryComplete, unlocked: true },
-    { id: 'modules' as const, label: 'Security review', complete: gates.modulesComplete, unlocked: gates.canAccessModules },
-    { id: 'flow' as const, label: 'Architecture', complete: gates.modulesComplete, unlocked: gates.canAccessModules },
+    { id: 'modules' as const, label: 'Security Review Checklist', complete: gates.modulesComplete, unlocked: gates.canAccessModules },
+    { id: 'flow' as const, label: 'Security Pattern', complete: gates.modulesComplete, unlocked: gates.canAccessModules },
     { id: 'review' as const, label: 'Review & export', complete: gates.canAccessReview, unlocked: gates.canAccessReview },
   ];
   return <nav className="workflow-nav" aria-label="Review workflow">{steps.map((step, i) => <button

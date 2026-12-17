@@ -637,7 +637,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
             <span>DETAILED CHECKLIST</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
-            Your tailored security review
+            Security Review Checklist
           </h1>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-0.5">
             Focus on the required checklist items for your scope. Add optional checklist items when you need more detail.
@@ -653,7 +653,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
             onClick={onProceedToReview}
             className="sar-glass-primary-btn inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer"
           >
-            <span>Architecture Flow</span>
+            <span>Security Pattern</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -969,7 +969,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                   onClick={onProceedToReview}
                   className="sar-glass-primary-btn inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer"
                 >
-                  <span>Continue to Architecture Flow</span>
+                  <span>Continue to Security Pattern</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               )}
