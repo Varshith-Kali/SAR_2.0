@@ -77,3 +77,13 @@ No deployment, live-provider AI generation or GitHub push was performed. These a
 Workflow labels, related headings, navigation actions and command shortcuts now use Security Review Checklist and Security Pattern. The explanatory discovery-scope note is removed from the pattern page. Discovery renders the same shared application footer as the other sections.
 
 Dark mode uses charcoal surfaces, neutral text, crimson headers and soft crimson selection accents. Desktop Chrome inspection confirmed the updated navigation, pattern cards, absence of the removed note and visible Discovery footer. This update did not repeat mobile browser verification. Type checks, checklist/mapping tests, six native XLSX scenarios and the production build budget passed. Earlier entries above describe historical revisions.
+
+## Mobile verification — compact Discovery navigation
+
+Discovery dimension tiles now use 6px vertical padding. On mobile their icon and label sit on one line with a 44px minimum touch target, instead of the taller stacked layout.
+
+Chrome responsive emulation checked 390px and 360px widths (655–667px viewport height). Light and dark themes were inspected across Discovery, Security Review Checklist, Security Pattern and Review & export. Renamed workflow labels wrap within their tabs; the shared footer is visible in all four sections. Checklist section progression and Discovery WHO → HOW → WHERE → WHAT → Build checklist navigation were exercised with the completed CardVault reference scenario.
+
+A partial manual horizontal scroll stayed at its intermediate position after a later observation, without snapping back. Dimension navigation settled on the selected group, and the canvas retained its height. The page scrolls vertically on mobile while the pattern canvas and workbook preview scroll horizontally inside their containers.
+
+The mobile Excel action downloaded RITM7884499_Rev1_SAR_Pattern_Review (1).xlsx (29,975 bytes). The browser console showed no application errors; its sole warning was WindowMode detection. Type checks, scope/mapping tests, six XLSX scenarios and the production chunk budget passed. These are representative emulated-mobile checks, not physical-device or exhaustive browser certification.

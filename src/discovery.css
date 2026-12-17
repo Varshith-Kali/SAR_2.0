@@ -117,7 +117,7 @@
 .request-context textarea { min-height:92px; padding:9px 11px; }
 .pattern-parent { margin:0 0 14px; }
 .pattern-flow-nav { margin-bottom:14px; gap:9px; }
-.pattern-flow-nav > button { padding:10px 13px; }
+.pattern-flow-nav > button { padding:6px 12px; min-height:44px; }
 .pattern-stage-shell { padding:16px 18px; }
 .pattern-help { display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px 18px; color:var(--text-muted); font-size:10px; line-height:1.6; margin-bottom:10px; }
 .pattern-canvas { gap:22px; overflow-y:hidden; }
@@ -168,7 +168,7 @@
  .pattern-canvas .pattern-board { gap:13px; }
  .pattern-dimension-group { width:max-content; min-width:180px; }
  .pattern-dimension-group:last-child { min-width:100%; }
- .pattern-flow-nav > button { padding:9px 4px; }
+ .pattern-flow-nav > button { flex-direction:row; justify-content:center; gap:5px; padding:6px 3px; min-height:44px; }
  .pattern-help { font-size:9px; }
  .compact-review-header { flex-direction:column; align-items:stretch; gap:10px; }
  .compact-header-actions { justify-content:space-between; }
