@@ -47,7 +47,7 @@ import {
 } from './src/shared/sarV5Engine';
 import type { SARRecord } from './src/shared/types';
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT || 3000);
 const OPENAI_RESPONSES_ENDPOINT = 'https://api.openai.com/v1/responses';
 
 // OWASP API4:2023 — High-Concurrency Sliding-Window Rate Limiter
@@ -1017,7 +1017,7 @@ async function startServer() {
   });
 
   // Catch-all for unknown /api/* routes (prevents stack trace or path disclosure)
-  app.use('/api/*', (_req, res) => {
+  app.use('/api', (_req, res) => {
     res.status(404).json({
       error: 'NotFound',
       message: 'Requested API endpoint does not exist.',
@@ -1050,8 +1050,10 @@ async function startServer() {
     });
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath, { maxAge: '1h', etag: true }));
-    app.get('*', (_req, res) => {
+    app.use('/assets', express.static(path.join(distPath, 'assets'), { maxAge: '1y', immutable: true }));
+    app.use(express.static(distPath, { maxAge: 0, etag: true }));
+    app.get('/{*path}', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

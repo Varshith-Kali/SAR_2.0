@@ -1,3 +1,17 @@
+# Native XLSX and production loading verification
+
+Latest production build: main chunk approximately 383 KB (previously 577 KB); initial static JS graph 769 KB / 229 KB gzip. No chunk exceeds 500 KB, with the normal Vite warning threshold unchanged. Build manifest checks verify review, checklist, architecture, AI settings and XLSX writer are deferred. The writer is approximately 14 KB and is fetched on export.
+
+Native Chrome production checks: page reload, lazy-loaded review, RITM identity, `.xlsx` filename/button and successful download (`RITM7884499_Rev1_SAR_Pattern_Review.xlsx`, about 29 KB). The provider/model badge was absent. The downloaded file opened in desktop Excel without repair or format mismatch prompts. All four worksheet tabs were present; pattern highlights/merged headers and checklist sheet content were observed.
+
+Six completed scenarios generate genuine zipped Office Open XML with exactly four sheets. Tests compare row/cell counts against the shared workbook model, verify frozen rows, and reject formula nodes. Independent Python ZIP and XML parsing passed for all six artifacts. The existing six scope scenarios, thirty v5 validations, five pattern backtests, fifty added-option mappings, identity migration, security/gate checks and persistence tests pass.
+
+Express 5 production smoke checks passed: health, production HTML, hashed JS and immutable cache headers, SPA deep links, unknown API 404 and dynamic external/bank/no-AI scope. Latest available direct dependencies were installed; obsolete unused build dependencies were removed. Live-provider AI was not invoked. These checks do not imply a penetration-test guarantee.
+
+Prior revision evidence follows.
+
+---
+
 # RITM identity and final visual refinement
 
 The restored CardVault demo displays `RITM7884499` in Chrome and downloads `RITM7884499_Rev1_SAR_Pattern_Review.xls`. The actual downloaded workbook parsed successfully with four worksheets and no old CHG/SAR-prefixed identifier. Migration is applied at draft restore and all record-taking export functions. AI context uses the same identity. Blank drafts generate an RITM-shaped local identifier; these local identifiers are not a live ServiceNow provisioning integration.

@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { buildScopeTraceability } from '../shared/scopeTraceability';
 import {
-  buildTwoSheetWorkbookData,
+  buildWorkbookPreviewData,
   formatAnswerForDisplay,
 } from '../shared/exportGenerator';
 import { type LlmConfig } from '../shared/llmConfig';
@@ -80,16 +80,16 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
   );
 
   const workbookData = useMemo(
-    () => buildTwoSheetWorkbookData(sar, definition),
+    () => buildWorkbookPreviewData(sar, definition),
     [sar, definition]
   );
 
   const handleGenerateAiSummary = useCallback(async () => {
     if (!llmConfig || !llmConfig.apiKey) {
       const msg =
-        'OpenAI API key is not configured. Please enter your ephemeral OpenAI API key for GPT-5.5 (never stored anywhere) to generate the AI summary.';
+        'Configure an AI API key for this session to generate the summary.';
       setAiError(msg);
-      onNotify?.('Configure OpenAI API Key', msg, 'warning');
+      onNotify?.('Configure AI', msg, 'warning');
       onOpenLlmConfig();
       return;
     }
@@ -113,8 +113,8 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
       if (evt.type === 'done') {
         onSaveAiSummary(evt.data);
         onNotify?.(
-          'AI SAR Summary Generated (GPT-5.5)',
-          'Synthesized crisp executive SAR summary covering all key areas via OpenAI GPT-5.5.',
+          'AI summary generated',
+          'Generated the security architecture review summary.',
           'success'
         );
       } else if (evt.type === 'error') {
@@ -189,7 +189,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
       `SAR ASSIST — AI SECURITY ARCHITECTURE REVIEW SUMMARY (${sar.displayId} · Rev ${sar.revisionNo})`,
       `Tagged Project / Request Name: ${taggedProject}`,
       `Business Unit: ${s.businessUnit || sar.basics.businessUnit || 'N/A'} | Target Go-Live: ${sar.basics.targetGoLiveDate || 'TBD'}`,
-      `Model: OpenAI · ${s.model.toUpperCase()} | Overall Risk Posture: ${s.overallRiskPosture}`,
+      `Overall Risk Posture: ${s.overallRiskPosture}`,
       ``,
       `1. EXECUTIVE SUMMARY — WHAT THIS SAR REVIEW IS ABOUT (${taggedProject})`,
       s.executiveSummary,
@@ -315,7 +315,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
                   <div>
                     <div className="flex items-center gap-2">
                       <span className="px-2 py-0.5 rounded bg-emerald-600/10 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300 font-mono text-[10px] font-bold uppercase tracking-wider">
-                        Microsoft Excel · .XLS
+                        Microsoft Excel · .XLSX
                       </span>
                       <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
                         4 Worksheets
@@ -360,7 +360,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
 
             <div className="pt-3 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <span className="font-mono text-[11px] text-zinc-500 dark:text-zinc-400 truncate">
-                {sar.displayId}_Rev{sar.revisionNo}_SAR_Pattern_Review.xls
+                {sar.displayId}_Rev{sar.revisionNo}_SAR_Pattern_Review.xlsx
               </span>
               <button
                 type="button"
@@ -368,7 +368,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
                 className="sar-glass-primary-btn inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer shrink-0"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download Excel (.xls)</span>
+                <span>Download Excel (.xlsx)</span>
               </button>
             </div>
           </div>
@@ -411,7 +411,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
       )}
 
       {/* =====================================================================
-          AI SECURITY ARCHITECTURE REVIEW SUMMARY (OpenAI · GPT-5.5)
+          AI SECURITY ARCHITECTURE REVIEW SUMMARY
       ===================================================================== */}
       <div
         id="sec-rev-ai-summary"
@@ -428,9 +428,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
                 <span className="font-mono text-xs font-bold tracking-wider uppercase text-emerald-400">
                   AI SECURITY ARCHITECTURE REVIEW SUMMARY
                 </span>
-                <span className="px-2 py-0.5 rounded bg-zinc-800 text-[11px] font-mono text-zinc-200">
-                  OpenAI · {llmConfig ? llmConfig.model.toUpperCase() : 'GPT-5.5'}
-                </span>
+
               </div>
               <p className="text-xs text-zinc-400 mt-1">
                 Synthesizes your application architecture, trust boundaries, stage-by-stage responses, and security review priorities.
@@ -447,12 +445,12 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
                   ? 'border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800'
                   : 'border-amber-500/60 bg-amber-950/60 text-amber-200 hover:bg-amber-900/60'
               }`}
-              title="Open OpenAI API Configuration (Session Memory Only)"
+              title="Configure AI (session memory only)"
             >
               {llmConfig ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>OpenAI · {llmConfig.model.toUpperCase()}</span>
+                  <span>AI configured</span>
                   <Settings className="w-3.5 h-3.5 text-zinc-400 ml-0.5" />
                 </>
               ) : (
@@ -694,7 +692,7 @@ export const ReviewAndSubmitView: React.FC<ReviewAndSubmitViewProps> = ({
                   SAR ASSIST · SECURITY PATTERN WORKBOOK PREVIEW
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] font-mono text-zinc-300 truncate max-w-[260px]">
-                  {sar.displayId}_Rev{sar.revisionNo}_SAR_Pattern_Review.xls
+                  {sar.displayId}_Rev{sar.revisionNo}_SAR_Pattern_Review.xlsx
                 </span>
                 <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-[10px] font-mono text-emerald-300">
                   Date Generated: {workbookData.dateGenerated}

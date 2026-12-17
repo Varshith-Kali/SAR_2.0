@@ -1,3 +1,5 @@
+import { generateExcelWorkbookXlsx } from '../src/shared/xlsxWriter';
+import { unzipSync, strFromU8 } from 'fflate';
 import assert from 'node:assert/strict';
 import { DEFAULT_DEFINITION_VERSION, GOLDEN_SCENARIO_SUITE } from '../src/shared/definitions';
 import { evaluateFlowGates, evaluateSAR, runScenarioSuite } from '../src/shared/rulesEngine';
@@ -5,12 +7,23 @@ import { runSarV5ValidationSuite } from '../src/shared/sarV5Engine';
 import { runPatternEngineBacktestSuite } from '../src/shared/patternLearningEngine';
 import { createBlankSARSession, createPopulatedSampleSARSession, loadBrowserSessionForRequester, saveBrowserSessionForRequester } from '../src/shared/seedData';
 import { USER_PERSONAS } from '../src/shared/definitions';
-import { escapeHtml, sanitizeSpreadsheetCell, generateExcelWorkbookXML, generatePrintableReportHTML } from '../src/shared/exportGenerator';
+import { escapeHtml, sanitizeSpreadsheetCell, generatePrintableReportHTML } from '../src/shared/exportGenerator';
 import { getConfirmedThreadValues } from '../src/shared/checklistChains';
 import { PATTERN_EXTRA_QUESTIONS, PATTERN_MODE_KEY, PATTERN_MODE, patternSelectionRows } from '../src/shared/securityPatterns';
 import { buildScopeTraceability } from '../src/shared/scopeTraceability';
 import { buildCompactSarAiPayload } from '../src/shared/sarAiEngine';
 import { normalizeRequestIdentity, requestNumber } from '../src/shared/requestIdentity';
+
+function xlsxContent(sar: Parameters<typeof generateExcelWorkbookXlsx>[0]): string {
+  const bytes = generateExcelWorkbookXlsx(sar);
+  assert.equal(bytes[0], 0x50); assert.equal(bytes[1], 0x4b);
+  const files = unzipSync(bytes);
+  assert(files['[Content_Types].xml']);
+  assert(files['xl/styles.xml']);
+  const xml = Object.values(files).map(bytes => strFromU8(bytes)).join('\n');
+  assert(!/<f[ >]/.test(xml), 'User text must never become executable formulas');
+  return xml;
+}
 
 const scenarios = runScenarioSuite(GOLDEN_SCENARIO_SUITE);
 const failed = scenarios.filter(s => !s.passed);
@@ -30,7 +43,7 @@ const legacyIdentity = createPopulatedSampleSARSession(undefined, 'RITM7884499',
 legacyIdentity.displayId = 'SAR-CHG0081940';
 legacyIdentity.basics.ticketNo = 'CHG0081940';
 assert.equal(normalizeRequestIdentity(legacyIdentity).displayId, 'RITM7884499');
-const migratedXml = generateExcelWorkbookXML(legacyIdentity);
+const migratedXml = xlsxContent(legacyIdentity);
 assert(migratedXml.includes('RITM7884499'));
 assert(!migratedXml.includes('SAR-CHG0081940'));
 assert.equal(buildCompactSarAiPayload(legacyIdentity).payload.displayId, 'RITM7884499');
@@ -73,8 +86,8 @@ for (let i = 0; i < 6; i++) {
   const details = DEFAULT_DEFINITION_VERSION.questions.filter(q => q.stage === undefined && sar.evaluation!.requiredQuestionIds.includes(q.id));
   // Every required detailed control must be reachable through an unlocked section.
   for (const q of details) assert(sar.evaluation.activeModules.some(m => m.code === q.moduleId));
-  const xml = generateExcelWorkbookXML(sar);
-  assert(xml.includes('Worksheet'));
+  const xml = xlsxContent(sar);
+  assert(xml.includes('<worksheet'));
   assert(xml.includes('P1'));
   assert(generatePrintableReportHTML(sar).includes(sar.basics.projectName.replace(/&/g, '&amp;')));
 }
@@ -133,9 +146,9 @@ const patternSar = createPopulatedSampleSARSession();
 for (const [id, value] of Object.entries(patternBase)) patternSar.answers[id] = { ...patternSar.answers.P1, questionId: id, value };
 patternSar.answers.PX_CLOUD_ASSETS.value = ['kubernetes'];
 patternSar.evaluation = evaluateSAR(patternSar.answers, patternSar.tables, patternSar.manualCategories);
-const patternXml = generateExcelWorkbookXML(patternSar);
-for (const sheet of ['1_Security_Pattern', '2_Discovery_Routing', '3_Security_Checklist', '4_Pattern_Checklist_Map']) assert(patternXml.includes(`ss:Name="${sheet}"`));
-assert.equal((patternXml.match(/<Worksheet ss:Name=/g) || []).length, 4);
+const patternXml = xlsxContent(patternSar);
+for (const sheet of ['1_Security_Pattern', '2_Discovery_Routing', '3_Security_Checklist', '4_Pattern_Checklist_Map']) assert(patternXml.includes(`name="${sheet}"`));
+assert.equal((patternXml.match(/<sheet name=/g) || []).length, 4);
 assert(patternSelectionRows(patternSar, DEFAULT_DEFINITION_VERSION).some(r => r.id === 'PX_CLOUD_ASSETS' && r.values.includes('Kubernetes cluster')));
 assert(buildScopeTraceability(patternSar, DEFAULT_DEFINITION_VERSION).some(r => r.id === 'M11_Q8' && r.requirement !== 'Optional' && r.reasons.some(reason => /kubernetes/i.test(reason))));
 assert.deepEqual(buildCompactSarAiPayload(patternSar).payload.responses.PX_CLOUD_ASSETS, ['kubernetes'], 'AI context must contain the pattern selections');

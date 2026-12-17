@@ -22,7 +22,7 @@ Hidden child answers do not contribute stale facts. Switching from cloud to on-p
 
 ## Export and summaries
 
-The Excel XML `.xls` workbook contains four sheets:
+The native Office Open XML `.xlsx` workbook contains four sheets:
 
 1. `1_Security_Pattern`: grouped WHO/HOW/WHERE/WHAT matrix, compact option labels, maroon/gold highlights for selected cells, project purpose and frozen headers.
 2. `2_Discovery_Routing`: canonical routing selections and project/AI context for audit.
@@ -78,8 +78,17 @@ Architecture uses the selected-pattern component, compact maroon group headers, 
 
 ## Current limits
 
-This repository is a session-based application with fixture personas/catalog data, not a durable authenticated multi-user case system. Drafts use browser sessionStorage with expiry and integrity checks. The pattern corpus is in memory. ServiceNow and CMDB are not live enterprise integrations. AI requires an in-memory provider key and was not exercised against a live provider. Excel output is SpreadsheetML XML in an `.xls` file; printable PDF output is HTML intended for browser printing.
+This repository is a session-based application with fixture personas/catalog data, not a durable authenticated multi-user case system. Drafts use browser sessionStorage with expiry and integrity checks. The pattern corpus is in memory. ServiceNow and CMDB are not live enterprise integrations. AI requires an in-memory provider key and was not exercised against a live provider. Excel output is a native zipped Office Open XML `.xlsx` workbook; printable PDF output is HTML intended for browser printing.
 
-A GitHub commit and push were requested for this revision; deployment is not included. Validation commands: `npm test`, `npm run lint`, `npm run build`. The production build retains its large-main-chunk warning.
+A GitHub commit and push were requested for this revision; deployment is not included. Validation commands: `npm test`, `npm run lint`, `npm run build`. The production build enforces chunk and startup budgets with no oversized-chunk warning.
 
 Request identity uses `RITM` plus seven digits across draft creation/restore, review, Excel and AI context. The CardVault example is `RITM7884499`. Local blank identifiers do not provision real ServiceNow requests. Legacy demo identity is normalized on restore.
+
+
+## Loading and XLSX implementation
+
+Later screens and the AI settings dialog load through React lazy/Suspense. XLSX generation is a dynamic import invoked by the gated Excel action. Unused client submission/revision handlers were removed, so the client no longer eagerly imports the pattern-learning engine through those actions. The existing server submission APIs remain intact.
+
+`exportGenerator.ts` builds a neutral four-sheet row/cell model shared with previews; `xlsxWriter.ts` serializes it into native Office Open XML with the maintained `fflate` ZIP package. No legacy SpreadsheetML exporter or renamed XML download remains. All cell values are inline strings, text is escaped, formula-like prefixes remain neutralized, and merges, styles, column widths and frozen rows are retained. Six sample archives are checked independently and the production download was opened in native Excel.
+
+Express 5 route syntax is used for API fallback and SPA fallback. Hashed assets are immutable-cached; HTML revalidates so new releases load the current chunk graph. Dependencies were refreshed from their official npm registry packages; `npm outdated` and `npm audit` are checked. Provider/model branding is omitted from user-facing summary and settings labels; the configured backend model behavior is unchanged.

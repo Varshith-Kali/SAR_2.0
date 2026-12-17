@@ -128,7 +128,7 @@ export interface DetailedSecurityExcelRow {
   dateGenerated: string;
 }
 
-export interface TwoSheetWorkbookPreviewData {
+export interface WorkbookPreviewData {
   dateGenerated: string;
   metadataRows: { field: string; value: string; category: string }[];
   preliminaryRows: PreliminaryExcelRow[];
@@ -284,10 +284,10 @@ function extractNumericOrder(codeOrId: string): number {
   return match ? parseInt(match[1], 10) : 99;
 }
 
-export function buildTwoSheetWorkbookData(
+export function buildWorkbookPreviewData(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
-): TwoSheetWorkbookPreviewData {
+): WorkbookPreviewData {
   sar = normalizeRequestIdentity(sar);
   const evalRes = evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition);
   const dateGenerated = new Date().toISOString().slice(0, 10);
@@ -535,7 +535,7 @@ export function buildTwoSheetWorkbookData(
   };
 }
 
-type CellStyleId =
+export type CellStyleId =
   | 'TitleBanner'
   | 'SectionBanner'
   | 'Header'
@@ -547,13 +547,13 @@ type CellStyleId =
   | 'PatternSelected'
   | 'PatternUnselected';
 
-interface XmlCellSpec {
+export interface WorkbookCell {
   value: unknown;
   styleId?: CellStyleId;
   mergeAcross?: number;
 }
 
-function estimateExcelRowHeight(cells: XmlCellSpec[]): number {
+function estimateExcelRowHeight(cells: WorkbookCell[]): number {
   let maxLines = 1;
   for (const c of cells) {
     const str = String(c.value ?? '');
@@ -571,53 +571,45 @@ function estimateExcelRowHeight(cells: XmlCellSpec[]): number {
   return Math.min(200, Math.max(24, maxLines * 15 + 8));
 }
 
-function makeStyledXmlRow(cells: XmlCellSpec[], height?: number): string {
-  const computedHeight = height ?? estimateExcelRowHeight(cells);
-  const heightAttr = ` ss:AutoFitHeight="1" ss:Height="${computedHeight}"`;
-  const cellsXml = cells
-    .map((c) => {
-      const safe = escapeHtml(sanitizeSpreadsheetCell(c.value));
-      const styleAttr = ` ss:StyleID="${c.styleId || 'Body'}"`;
-      const mergeAttr =
-        c.mergeAcross && c.mergeAcross > 0 ? ` ss:MergeAcross="${c.mergeAcross}"` : '';
-      return `<Cell${styleAttr}${mergeAttr}><Data ss:Type="String">${safe}</Data></Cell>`;
-    })
-    .join('');
-  return `<Row${heightAttr}>${cellsXml}</Row>`;
+export interface WorkbookRow { cells: WorkbookCell[]; height: number }
+export interface WorkbookSheet { name: string; rows: WorkbookRow[]; widths: number[]; freezeRows: number }
+
+function makeWorkbookRow(cells: WorkbookCell[], height?: number): WorkbookRow {
+  return { cells: cells.map(cell => ({ ...cell, value: sanitizeSpreadsheetCell(cell.value) })), height: height ?? estimateExcelRowHeight(cells) };
 }
 
 /**
- * Generates a clean, executive-ready 2-Sheet Excel Workbook (.xls SpreadsheetML):
+ * Builds the shared four-sheet workbook model for native XLSX export:
  *  - Sheet 1: Preliminary Checklist (Project Details & Stage 1–4 Preliminary Discovery Responses)
  *  - Sheet 2: Security Checklist (Detailed Security Domain Responses M1–M16, Firewall Matrix & Integrations)
  * Only relevant, requester-responded information is included with crisp headings and automatic text wrapping.
  */
-export function generateExcelWorkbookXML(
+export function buildWorkbookSheets(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
-): string {
+): WorkbookSheet[] {
   sar = normalizeRequestIdentity(sar);
-  const data = buildTwoSheetWorkbookData(sar, definition);
+  const data = buildWorkbookPreviewData(sar, definition);
   const freshSar = { ...sar, evaluation: evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition) };
   const patternColumns = patternSelectionRows(freshSar, definition).filter(row => row.core);
   const matrixWidth = Math.max(1, patternColumns.length);
   const matrixRows = [
-    makeStyledXmlRow([{ value: `SECURITY PATTERN · ${sar.basics.projectName || sar.displayId}`, styleId: 'TitleBanner', mergeAcross: matrixWidth - 1 }], 34),
-    makeStyledXmlRow([{ value: sar.basics.businessRequirement, styleId: 'Body', mergeAcross: matrixWidth - 1 }], 60),
-    makeStyledXmlRow([{ value: 'Highlighted cells are requester selections. Blank / unselected cells are not claims of absence or compliance.', styleId: 'SubHeader', mergeAcross: matrixWidth - 1 }], 28),
-    makeStyledXmlRow(PATTERN_FRAMES.flatMap(frame => { const count = patternColumns.filter(c => c.dimension === frame.dimension).length; return count ? [{ value: frame.dimension, styleId: 'SectionBanner' as CellStyleId, mergeAcross: count - 1 }] : []; }), 26),
-    makeStyledXmlRow(patternColumns.map(c => ({ value: c.axis, styleId: 'Header' })), 34),
+    makeWorkbookRow([{ value: `SECURITY PATTERN · ${sar.basics.projectName || sar.displayId}`, styleId: 'TitleBanner', mergeAcross: matrixWidth - 1 }], 34),
+    makeWorkbookRow([{ value: sar.basics.businessRequirement, styleId: 'Body', mergeAcross: matrixWidth - 1 }], 60),
+    makeWorkbookRow([{ value: 'Highlighted cells are requester selections. Blank / unselected cells are not claims of absence or compliance.', styleId: 'SubHeader', mergeAcross: matrixWidth - 1 }], 28),
+    makeWorkbookRow(PATTERN_FRAMES.flatMap(frame => { const count = patternColumns.filter(c => c.dimension === frame.dimension).length; return count ? [{ value: frame.dimension, styleId: 'SectionBanner' as CellStyleId, mergeAcross: count - 1 }] : []; }), 26),
+    makeWorkbookRow(patternColumns.map(c => ({ value: c.axis, styleId: 'Header' })), 34),
   ];
   const maxOptions = Math.max(0, ...patternColumns.map(c => c.question.options?.length || 0));
-  for (let row = 0; row < maxOptions; row++) matrixRows.push(makeStyledXmlRow(patternColumns.map(column => {
+  for (let row = 0; row < maxOptions; row++) matrixRows.push(makeWorkbookRow(patternColumns.map(column => {
     const opt = column.question.options?.[row];
     return { value: opt ? `${column.selected.includes(opt.id) ? '✓ ' : ''}${patternOptionLabel(column.question, opt)}` : '', styleId: opt && column.selected.includes(opt.id) ? 'PatternSelected' : 'PatternUnselected' };
   }), 40));
   const trace = buildScopeTraceability(freshSar, definition);
   const traceRows = [
-    makeStyledXmlRow([{ value: `PATTERN → CHECKLIST TRACEABILITY · ${sar.displayId}`, styleId: 'TitleBanner', mergeAcross: 5 }], 32),
-    makeStyledXmlRow(['Security area', 'Checklist item', 'Requirement', 'Pattern / routing reasons', 'Requester response', 'Evidence / open note'].map(value => ({ value, styleId: 'Header' })), 28),
-    ...trace.map(row => makeStyledXmlRow([
+    makeWorkbookRow([{ value: `PATTERN → CHECKLIST TRACEABILITY · ${sar.displayId}`, styleId: 'TitleBanner', mergeAcross: 5 }], 32),
+    makeWorkbookRow(['Security area', 'Checklist item', 'Requirement', 'Pattern / routing reasons', 'Requester response', 'Evidence / open note'].map(value => ({ value, styleId: 'Header' })), 28),
+    ...trace.map(row => makeWorkbookRow([
       { value: row.module, styleId: 'CodeCell' }, { value: `${row.code} · ${row.control}`, styleId: 'Body' },
       { value: row.requirement, styleId: 'SubHeader' }, { value: row.reasons.join('\n'), styleId: 'Body' },
       { value: row.response, styleId: 'AnswerCell' }, { value: row.evidence, styleId: 'Body' },
@@ -627,8 +619,8 @@ export function generateExcelWorkbookXML(
   // ==========================================================================
   // SHEET 1: Preliminary Checklist (Clean 4-Column Layout Merged to 5-Grid)
   // ==========================================================================
-  const sheet1Rows: string[] = [
-    makeStyledXmlRow(
+  const sheet1Rows: WorkbookRow[] = [
+    makeWorkbookRow(
       [
         {
           value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 2: DISCOVERY ROUTING · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
@@ -638,7 +630,7 @@ export function generateExcelWorkbookXML(
       ],
       32
     ),
-    makeStyledXmlRow(
+    makeWorkbookRow(
       [
         {
           value: 'REQUEST CONTEXT',
@@ -648,7 +640,7 @@ export function generateExcelWorkbookXML(
       ],
       25
     ),
-    makeStyledXmlRow(
+    makeWorkbookRow(
       [
         { value: 'Category', styleId: 'Header' },
         { value: 'Field', styleId: 'Header' },
@@ -657,7 +649,7 @@ export function generateExcelWorkbookXML(
       25
     ),
     ...data.metadataRows.map((m, idx) =>
-      makeStyledXmlRow([
+      makeWorkbookRow([
         { value: m.category, styleId: idx % 2 === 0 ? 'Body' : 'BodyAlt' },
         { value: m.field, styleId: 'SubHeader' },
         {
@@ -669,8 +661,8 @@ export function generateExcelWorkbookXML(
     ),
     ...(sar.aiSummary
       ? [
-          makeStyledXmlRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
-          makeStyledXmlRow(
+          makeWorkbookRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
+          makeWorkbookRow(
             [
               {
                 value: `SECTION 1B: AI SECURITY ARCHITECTURE REVIEW SUMMARY — ${
@@ -682,12 +674,12 @@ export function generateExcelWorkbookXML(
             ],
             25
           ),
-          makeStyledXmlRow([
+          makeWorkbookRow([
             { value: 'Executive Summary', styleId: 'SubHeader' },
             { value: sar.displayId, styleId: 'CodeCell' },
             { value: sar.aiSummary.executiveSummary, styleId: 'AnswerCell', mergeAcross: 2 },
           ]),
-          makeStyledXmlRow([
+          makeWorkbookRow([
             { value: 'Architecture & Trust Boundaries', styleId: 'SubHeader' },
             { value: 'Scope', styleId: 'CodeCell' },
             {
@@ -698,7 +690,7 @@ export function generateExcelWorkbookXML(
           ]),
           ...(sar.aiSummary.recommendedReviewerFocus.length > 0
             ? [
-                makeStyledXmlRow([
+                makeWorkbookRow([
                   { value: 'Priority Reviewer Focus Areas', styleId: 'SubHeader' },
                   { value: 'Sign-Off', styleId: 'CodeCell' },
                   {
@@ -711,8 +703,8 @@ export function generateExcelWorkbookXML(
             : []),
         ]
       : []),
-    makeStyledXmlRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
-    makeStyledXmlRow(
+    makeWorkbookRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
+    makeWorkbookRow(
       [
         {
           value: `SECTION 1B: PRELIMINARY DISCOVERY RESPONSES (${data.preliminaryRows.length} ANSWERED QUESTIONS)`,
@@ -722,7 +714,7 @@ export function generateExcelWorkbookXML(
       ],
       25
     ),
-    makeStyledXmlRow(
+    makeWorkbookRow(
       [
         { value: 'Discovery Stage', styleId: 'Header' },
         { value: 'Question ID', styleId: 'Header' },
@@ -733,7 +725,7 @@ export function generateExcelWorkbookXML(
     ),
     ...data.preliminaryRows.map((r, idx) => {
       const baseStyle: CellStyleId = idx % 2 === 0 ? 'Body' : 'BodyAlt';
-      return makeStyledXmlRow([
+      return makeWorkbookRow([
         { value: r.stageLabel, styleId: baseStyle },
         { value: r.code, styleId: 'CodeCell' },
         { value: r.questionText, styleId: baseStyle },
@@ -745,8 +737,8 @@ export function generateExcelWorkbookXML(
   // ==========================================================================
   // SHEET 2: Security Checklist (Clean 4-Column Layout Merged to 5-Grid)
   // ==========================================================================
-  const sheet2Rows: string[] = [
-    makeStyledXmlRow(
+  const sheet2Rows: WorkbookRow[] = [
+    makeWorkbookRow(
       [
         {
           value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 3: SECURITY CHECKLIST · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
@@ -756,7 +748,7 @@ export function generateExcelWorkbookXML(
       ],
       32
     ),
-    makeStyledXmlRow(
+    makeWorkbookRow(
       [
         {
           value: `SECTION 2A: DETAILED SECURITY CHECKLIST RESPONSES (${data.securityQuestionnaireRows.length} ANSWERED CHECKLIST ITEMS)`,
@@ -766,7 +758,7 @@ export function generateExcelWorkbookXML(
       ],
       25
     ),
-    makeStyledXmlRow(
+    makeWorkbookRow(
       [
         { value: 'Security Domain', styleId: 'Header' },
         { value: 'Question ID', styleId: 'Header' },
@@ -777,7 +769,7 @@ export function generateExcelWorkbookXML(
     ),
     ...data.securityQuestionnaireRows.map((r, idx) => {
       const baseStyle: CellStyleId = idx % 2 === 0 ? 'Body' : 'BodyAlt';
-      return makeStyledXmlRow([
+      return makeWorkbookRow([
         { value: r.moduleTitle, styleId: baseStyle },
         { value: r.code, styleId: 'CodeCell' },
         { value: r.questionText, styleId: baseStyle },
@@ -789,8 +781,8 @@ export function generateExcelWorkbookXML(
   // Section 2B: Firewall Port Rules (Only if populated)
   if (sar.tables.firewall_rules.length > 0) {
     sheet2Rows.push(
-      makeStyledXmlRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
-      makeStyledXmlRow(
+      makeWorkbookRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
+      makeWorkbookRow(
         [
           {
             value: `SECTION 2B: NETWORK & FIREWALL PORT MATRIX (${sar.tables.firewall_rules.length} RULES)`,
@@ -800,7 +792,7 @@ export function generateExcelWorkbookXML(
         ],
         25
       ),
-      makeStyledXmlRow(
+      makeWorkbookRow(
         [
           { value: 'Environment & Direction', styleId: 'Header' },
           { value: 'Port / Protocol', styleId: 'Header' },
@@ -812,7 +804,7 @@ export function generateExcelWorkbookXML(
       ),
       ...sar.tables.firewall_rules.map((f, idx) => {
         const baseStyle: CellStyleId = idx % 2 === 0 ? 'Body' : 'BodyAlt';
-        return makeStyledXmlRow([
+        return makeWorkbookRow([
           { value: `${f.environment} (${f.direction})`, styleId: baseStyle },
           { value: `${f.port} / ${f.protocol}`, styleId: 'CodeCell' },
           { value: f.source, styleId: 'CodeCell' },
@@ -826,8 +818,8 @@ export function generateExcelWorkbookXML(
   // Section 2C: API Endpoints & System Integrations (Only if populated)
   if (sar.tables.api_endpoints.length > 0 || sar.tables.integrations.length > 0) {
     sheet2Rows.push(
-      makeStyledXmlRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
-      makeStyledXmlRow(
+      makeWorkbookRow([{ value: '', styleId: 'Body', mergeAcross: 4 }], 10),
+      makeWorkbookRow(
         [
           {
             value: 'SECTION 2C: API ENDPOINTS & SYSTEM INTEGRATIONS',
@@ -837,7 +829,7 @@ export function generateExcelWorkbookXML(
         ],
         25
       ),
-      makeStyledXmlRow(
+      makeWorkbookRow(
         [
           { value: 'Integration Type', styleId: 'Header' },
           { value: 'Authentication / Channel', styleId: 'Header' },
@@ -849,7 +841,7 @@ export function generateExcelWorkbookXML(
       ),
       ...sar.tables.api_endpoints.map((a, idx) => {
         const baseStyle: CellStyleId = idx % 2 === 0 ? 'Body' : 'BodyAlt';
-        return makeStyledXmlRow([
+        return makeWorkbookRow([
           { value: `API Endpoint (${a.method})`, styleId: baseStyle },
           { value: a.authType, styleId: 'CodeCell' },
           { value: a.name, styleId: baseStyle },
@@ -859,7 +851,7 @@ export function generateExcelWorkbookXML(
       }),
       ...sar.tables.integrations.map((i, idx) => {
         const baseStyle: CellStyleId = idx % 2 === 0 ? 'Body' : 'BodyAlt';
-        return makeStyledXmlRow([
+        return makeWorkbookRow([
           { value: `System Integration (${i.direction})`, styleId: baseStyle },
           { value: i.channel, styleId: 'CodeCell' },
           { value: i.counterparty, styleId: baseStyle },
@@ -870,132 +862,21 @@ export function generateExcelWorkbookXML(
     );
   }
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<?mso-application progid="Excel.Sheet"?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
- <Styles>
-  <Style ss:ID="PatternSelected"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#6D0E16"/><Interior ss:Color="#F5E7BF" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D3A761"/></Borders></Style>
-  <Style ss:ID="PatternUnselected"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#786B62"/><Interior ss:Color="#FAF8F5" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E8E0D8"/></Borders></Style>
-  <Style ss:ID="TitleBanner">
-   <Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#6D0E16" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Center" ss:Horizontal="Left"/>
-  </Style>
-  <Style ss:ID="SectionBanner">
-   <Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#5D1114" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Center" ss:Horizontal="Left"/>
-  </Style>
-  <Style ss:ID="Header">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#6D0E16" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Center" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#475569"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#475569"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#475569"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="SubHeader">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#0F172A"/>
-   <Interior ss:Color="#F1F5F9" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Top" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="Body">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#0F172A"/>
-   <Interior ss:Color="#FFFFFF" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Top" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="BodyAlt">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Color="#0F172A"/>
-   <Interior ss:Color="#F8FAFC" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Top" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E2E8F0"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="CodeCell">
-   <Font ss:FontName="Consolas" ss:Size="9.5" ss:Bold="1" ss:Color="#1E293B"/>
-   <Interior ss:Color="#F1F5F9" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Top" ss:Horizontal="Center" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#CBD5E1"/>
-   </Borders>
-  </Style>
-  <Style ss:ID="AnswerCell">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#6D0E16"/>
-   <Interior ss:Color="#FAF2E5" ss:Pattern="Solid"/>
-   <Alignment ss:Vertical="Top" ss:WrapText="1"/>
-   <Borders>
-    <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A7F3D0"/>
-    <Border ss:Position="Left" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A7F3D0"/>
-    <Border ss:Position="Right" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A7F3D0"/>
-    <Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A7F3D0"/>
-   </Borders>
-  </Style>
- </Styles>
- <Worksheet ss:Name="1_Security_Pattern">
-  <Table>${patternColumns.map(() => '<Column ss:Width="180"/>').join('')}${matrixRows.join('\n')}</Table>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/></PageSetup><FreezePanes/><FrozenNoSplit/><SplitHorizontal>5</SplitHorizontal><TopRowBottomPane>5</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions>
- </Worksheet>
- <Worksheet ss:Name="2_Discovery_Routing">
-  <Table>
-   <Column ss:Width="210"/>
-   <Column ss:Width="85"/>
-   <Column ss:Width="340"/>
-   <Column ss:Width="260"/>
-   <Column ss:Width="220"/>
-   ${sheet1Rows.join('\n   ')}
-  </Table>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
-   <PageSetup><Layout x:Orientation="Landscape"/></PageSetup>
-  </WorksheetOptions>
- </Worksheet>
- <Worksheet ss:Name="3_Security_Checklist">
-  <Table>
-   <Column ss:Width="210"/>
-   <Column ss:Width="85"/>
-   <Column ss:Width="340"/>
-   <Column ss:Width="260"/>
-   <Column ss:Width="220"/>
-   ${sheet2Rows.join('\n   ')}
-  </Table>
-  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel">
-   <PageSetup><Layout x:Orientation="Landscape"/></PageSetup>
-  </WorksheetOptions>
- </Worksheet>
- <Worksheet ss:Name="4_Pattern_Checklist_Map"><Table><Column ss:Width="90"/><Column ss:Width="320"/><Column ss:Width="100"/><Column ss:Width="370"/><Column ss:Width="300"/><Column ss:Width="260"/>${traceRows.join('\n')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/></PageSetup><FreezePanes/><FrozenNoSplit/><SplitHorizontal>2</SplitHorizontal><TopRowBottomPane>2</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>
-</Workbook>`;
+  return [
+    { name: '1_Security_Pattern', rows: matrixRows, widths: patternColumns.map(() => 26), freezeRows: 5 },
+    { name: '2_Discovery_Routing', rows: sheet1Rows, widths: [30, 13, 48, 38, 32], freezeRows: 2 },
+    { name: '3_Security_Checklist', rows: sheet2Rows, widths: [30, 13, 48, 38, 32], freezeRows: 3 },
+    { name: '4_Pattern_Checklist_Map', rows: traceRows, widths: [14, 46, 16, 52, 44, 38], freezeRows: 2 },
+  ];
 }
+
 
 export function generatePrintableReportHTML(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
 ): string {
   sar = normalizeRequestIdentity(sar);
-  const data = buildTwoSheetWorkbookData(sar, definition);
+  const data = buildWorkbookPreviewData(sar, definition);
   const connectedApps = sar.basics.connectedAppIds
     .map((id) => CMDB_APP_BY_ID.get(id) || id)
     .concat(sar.basics.customConnectedApps);

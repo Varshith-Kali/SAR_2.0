@@ -60,15 +60,15 @@ export const ApiConfigDialog: React.FC<{
       });
       onNotify?.(
         'Invalid API Key',
-        'Please enter a valid OpenAI API key (10–256 printable characters).',
+        'Please enter a valid API key (10–256 printable characters).',
         'warning'
       );
       return;
     }
     onSave(provider, validated.apiKey, selectedModel);
     onNotify?.(
-      'Configured · GPT-5.5',
-      'OpenAI API key active in volatile session memory (GPT-5.5 only, zero storage).',
+      'AI configured',
+      'API key active in session memory.',
       'success'
     );
     onOpenChange(false);
@@ -80,7 +80,7 @@ export const ApiConfigDialog: React.FC<{
     onClear?.();
     onNotify?.(
       'API Key Cleared',
-      'OpenAI API key wiped from session memory.',
+      'API key wiped from session memory.',
       'default'
     );
     onOpenChange(false);
@@ -98,7 +98,7 @@ export const ApiConfigDialog: React.FC<{
         ok: false,
         message: 'Invalid API key format. Key must be 10–256 printable ASCII characters.',
       });
-      onNotify?.('Invalid API Key', 'Enter a valid OpenAI API key first.', 'warning');
+      onNotify?.('Invalid API Key', 'Enter a valid API key first.', 'warning');
       return;
     }
     setTesting(true);
@@ -114,10 +114,10 @@ export const ApiConfigDialog: React.FC<{
       const data = await res.json();
       setTestResult({
         ok: !!data.ok,
-        message: data.ok ? data.message : data.error,
+        message: data.ok ? 'AI connection verified.' : data.error,
       });
       if (data.ok) {
-        onNotify?.('Connection Successful', data.message, 'success');
+        onNotify?.('Connection Successful', 'AI connection verified.', 'success');
       } else {
         onNotify?.('Connection Failed', data.error || 'Connection failed', 'warning');
       }
@@ -154,10 +154,10 @@ export const ApiConfigDialog: React.FC<{
               <div>
                 <h2 className="font-display flex items-center gap-2 text-lg font-bold text-zinc-900 dark:text-white">
                   <Zap className="w-4 h-4 text-zinc-900 dark:text-white shrink-0" />
-                  <span>OpenAI API Configuration (GPT-5.5)</span>
+                  <span>AI configuration</span>
                 </h2>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 leading-relaxed">
-                  Enter your OpenAI API key to call <strong>GPT-5.5</strong> directly. Your key is
+                  Enter your API key to generate the AI review summary. Your key is
                   held exclusively in volatile browser RAM — never saved to disk, browser storage,
                   or any server — and is wiped automatically when you close or refresh the tab.
                 </p>
@@ -178,7 +178,7 @@ export const ApiConfigDialog: React.FC<{
                 htmlFor="openai-api-key"
                 className="block text-[11px] font-mono font-bold tracking-wider uppercase text-zinc-500 dark:text-zinc-400"
               >
-                OPENAI API KEY (EPHEMERAL RAM ONLY)
+                API KEY (SESSION ONLY)
               </label>
               <div className="relative">
                 <input
@@ -203,22 +203,6 @@ export const ApiConfigDialog: React.FC<{
                 >
                   {showKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
-              </div>
-            </div>
-
-            {/* Model — Strictly locked to GPT-5.5 */}
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-mono font-bold tracking-wider uppercase text-zinc-500 dark:text-zinc-400">
-                MODEL (LOCKED · ZERO FALLBACKS)
-              </label>
-              <div className="w-full h-11 rounded-xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-950 px-3.5 flex items-center justify-between text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>GPT-5.5</span>
-                </div>
-                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300">
-                  DIRECT API ONLY
-                </span>
               </div>
             </div>
 

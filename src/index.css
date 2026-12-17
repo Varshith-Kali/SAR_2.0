@@ -350,3 +350,5 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .scope-trace-table th { text-align:left; background:var(--bg-muted); color:var(--brand-ink); }
 .scope-trace-table td, .scope-trace-table th { padding:12px; vertical-align:top; border:1px solid var(--border-hairline); line-height:1.6; }
 .scope-trace-table td:first-child { width:32%; } .scope-trace-table td:nth-child(3) { width:38%; }
+
+.view-loading { padding:32px; min-height:240px; color:var(--text-muted); font-size:13px; }

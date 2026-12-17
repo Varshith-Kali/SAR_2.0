@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -16,26 +16,20 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { ApiConfigDialog } from './components/ApiConfigDialog';
-import { ArchitectureFlowView } from './components/ArchitectureFlowView';
-import { DetailedModulesView } from './components/DetailedModulesView';
+const ApiConfigDialog = lazy(() => import('./components/ApiConfigDialog').then(module => ({ default: module.ApiConfigDialog })));
+const ArchitectureFlowView = lazy(() => import('./components/ArchitectureFlowView').then(module => ({ default: module.ArchitectureFlowView })));
+const DetailedModulesView = lazy(() => import('./components/DetailedModulesView').then(module => ({ default: module.DetailedModulesView })));
 import {
   smoothScrollToY,
 } from './components/CyberScrollTrace';
 import { PreliminaryChecklistView } from './components/PreliminaryChecklistView';
 import { WorkflowNav } from './components/WorkflowNav';
-import { ReviewAndSubmitView } from './components/ReviewAndSubmitView';
+const ReviewAndSubmitView = lazy(() => import('./components/ReviewAndSubmitView').then(module => ({ default: module.ReviewAndSubmitView })));
 import { useLLMConfig } from './hooks/useLlmConfig';
 import {
   DEFAULT_DEFINITION_VERSION,
   USER_PERSONAS,
 } from './shared/definitions';
-import {
-  generateExcelWorkbookXML,
-  sanitizeFilename,
-} from './shared/exportGenerator';
-import { PROVIDER_MODELS } from './shared/llmConfig';
-import { globalPatternLearningStore } from './shared/patternLearningEngine';
 import {
   evaluateFlowGates,
   evaluateSAR,
@@ -43,7 +37,6 @@ import {
 } from './shared/rulesEngine';
 import {
   clearBrowserSessionForRequester,
-  computeBrowserSha256,
   fillRandomSampleSessionForRequester,
   loadBrowserSessionForRequester,
   purgeLegacyPersistentStorage,
@@ -148,12 +141,7 @@ export default function App() {
   } | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
-  const llmProviderLabel = llmConfig
-    ? (() => {
-        const found = PROVIDER_MODELS.openai.find((m) => m.id === llmConfig.model);
-        return found ? `OpenAI · ${found.label}` : 'OpenAI';
-      })()
-    : null;
+  const llmProviderLabel = llmConfig ? 'AI configured' : null;
 
   const pushToast = useCallback(
     (
@@ -304,7 +292,7 @@ export default function App() {
     [currentPersona]
   );
 
-  // Fill realistic sample details in every step & jump to 2-Sheet Excel Review
+  // Fill realistic sample details in every step and open the review
   const handleFillRandomSample = () => {
     const nextVariant = sampleVariantCounter + 1;
     setSampleVariantCounter(nextVariant);
@@ -686,98 +674,7 @@ export default function App() {
     [currentPersona]
   );
 
-  const handleSubmitSAR = async () => {
-    const def = getPinnedDefinition(activeSar);
-    const gates = evaluateFlowGates(activeSar, def);
-    if (!gates.canSubmit) {
-      const msg =
-        gates.blockingReasons[0] ||
-        'Submission blocked: Please complete all mandatory questions first.';
-      pushToast('Submission Blocked', msg, 'warning');
-      return;
-    }
-
-    const now = new Date().toISOString();
-    const sha256 = await computeBrowserSha256(activeSar);
-    const activeModuleCodes = activeSar.evaluation?.activeModules.map((m) => m.code) || [
-      'M0',
-      'M17',
-    ];
-
-    const lockedSar: SARRecord = {
-      ...activeSar,
-      status: 'submitted',
-      submittedAt: now,
-      submittedBy: currentPersona.name,
-      updatedAt: now,
-      submissionSha256: sha256,
-      lastActiveScreen: 'submitted',
-      reports: [
-        ...activeSar.reports,
-        {
-          id: `rep-${Date.now()}`,
-          revisionNo: activeSar.revisionNo,
-          generatedAt: now,
-          generatedBy: currentPersona.name,
-          sha256,
-          versionId: activeSar.pinnedVersionId,
-          summaryText: `Official Revision ${activeSar.revisionNo} Package`,
-        },
-      ],
-      revisionHistory: [
-        ...activeSar.revisionHistory,
-        {
-          revisionNo: activeSar.revisionNo,
-          submittedAt: now,
-          submittedBy: currentPersona.name,
-          sha256,
-          basics: JSON.parse(JSON.stringify(activeSar.basics)),
-          answers: JSON.parse(JSON.stringify(activeSar.answers)),
-          tables: JSON.parse(JSON.stringify(activeSar.tables)),
-          activeModuleCodes,
-        },
-      ],
-    };
-
-    persistSessionSar(lockedSar);
-
-    // Synchronously learn the submitted SAR pattern in the background (strictly status === 'submitted')
-    globalPatternLearningStore.ingestSubmittedSar(lockedSar, def);
-    fetch('/api/patterns/ingest', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sar: lockedSar }),
-    }).catch(() => {
-      // Offline/local fallback already updated via globalPatternLearningStore
-    });
-
-    pushToast(
-      `${lockedSar.displayId} Submitted Successfully`,
-      `Your Security Architecture Review has been locked (SHA-256: ${sha256.slice(0, 12)}...) and is ready for Excel export.`,
-      'success'
-    );
-  };
-
-  const handleReopenAsRevision = (reason: string) => {
-    const prevRev = activeSar.revisionNo;
-    const reopened: SARRecord = {
-      ...activeSar,
-      revisionNo: prevRev + 1,
-      status: 'draft',
-      updatedAt: new Date().toISOString(),
-      updatedBy: currentPersona.name,
-      lastActiveScreen: 'preliminary',
-      changeSummaryBanner: `Reopened from Revision ${prevRev}. Reason: "${reason}". Prior Revision ${prevRev} snapshot is preserved for comparison.`,
-    };
-    persistSessionSar(reopened);
-    pushToast(
-      `Reopened as Revision ${reopened.revisionNo}`,
-      `Previous Revision ${prevRev} snapshot preserved for comparison.`,
-      'default'
-    );
-  };
-
-  const handleExportExcel = (sar: SARRecord) => {
+  const handleExportExcel = async (sar: SARRecord) => {
     const def = getPinnedDefinition(sar);
     const gates = evaluateFlowGates(sar, def);
     if (!gates.canAccessReview) {
@@ -788,22 +685,19 @@ export default function App() {
       } else setActiveView('preliminary');
       return;
     }
-    const xml = generateExcelWorkbookXML(sar, def);
-    const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = sanitizeFilename(
-      `${sar.displayId}_Rev${sar.revisionNo}_SAR_Pattern_Review.xls`
-    );
-    a.click();
-    URL.revokeObjectURL(url);
-
-    pushToast(
-      'Security Pattern Workbook Exported',
-      `Downloaded ${sar.displayId} Excel report with four linked sheets: security pattern, discovery selections, security checklist and checklist map.`,
-      'success'
-    );
+    try {
+      const { generateExcelWorkbookXlsx, XLSX_MIME } = await import('./shared/xlsxWriter');
+      const bytes = generateExcelWorkbookXlsx(sar, def);
+      const url = URL.createObjectURL(new Blob([bytes], { type: XLSX_MIME }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${sar.displayId}_Rev${sar.revisionNo}_SAR_Pattern_Review.xlsx`.replace(/[^a-zA-Z0-9._-]/g, '_');
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      pushToast('Checklist workbook exported', 'Downloaded the four-sheet Excel workbook.', 'success');
+    } catch {
+      pushToast('Excel export unavailable', 'The workbook could not be generated. Please retry.', 'warning');
+    }
   };
 
   const readinessLabel =
@@ -872,7 +766,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setLlmConfigOpen(true)}
-              title={llmProviderLabel ?? 'Configure OpenAI LLM API Key (Session Memory Only)'}
+              title={llmProviderLabel ?? 'Configure AI API key (session memory only)'}
               className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-full text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-800 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800"
             >
               {llmConfig ? (
@@ -999,7 +893,7 @@ export default function App() {
       <WorkflowNav active={activeView} gates={activeFlowGates} onNavigate={view => handleNavigatePhase(activeSar, view)} />
 
       {/* MAIN VIEWPORT WITH SUBTLE COMPOSITOR ANIMATION */}
-      <div className="app-main flex-1">
+      <div className="app-main flex-1"><Suspense fallback={<div className="view-loading" role="status">Loading your review…</div>}>
         <AnimatePresence mode="wait" onExitComplete={scrollToPageTop}>
           <motion.div
             className="view-transition"
@@ -1138,18 +1032,18 @@ export default function App() {
               />
             )}
           </motion.div>
-        </AnimatePresence>
+        </AnimatePresence></Suspense>
       </div>
 
-      {/* OPENAI API CONFIGURATION MODAL (Session-Memory-Only Key Storage · GPT-5.5) */}
-      <ApiConfigDialog
+      {/* AI CONFIGURATION MODAL (SESSION MEMORY ONLY) */}
+      {llmConfigOpen && <Suspense fallback={null}><ApiConfigDialog
         open={llmConfigOpen}
         onOpenChange={setLlmConfigOpen}
         current={llmConfig}
         onSave={saveLlmConfig}
         onClear={clearLlmConfig}
         onNotify={pushToast}
-      />
+      /></Suspense>}
 
       {/* SINGLE-LINE FOOTER */}
       <footer className="border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 px-6 py-4 mt-12">
@@ -1276,7 +1170,7 @@ export default function App() {
                       action: () => handleNavigatePhase(activeSar, 'review'),
                     },
                     {
-                      label: 'Download Pattern Excel Workbook (.xls)',
+                      label: 'Download Pattern Excel Workbook (.xlsx)',
                       action: () => handleExportExcel(activeSar),
                     },
                     {

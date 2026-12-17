@@ -19,7 +19,7 @@ The visual intake uses Kylro-inspired maroon, gold and warm-neutral styling. Dis
 - **Project-Tagged AI SAR Summary** — Generates an executive SAR summary via OpenAI (`store: false`, ephemeral in-memory session key) explicitly tagged to the **Project / Request Name** and covering all answered Preliminary and Security Checklist domains.
 
 - **Audit-Ready Exports**
-  - `.xls` 4-Sheet Workbook — Security Pattern Matrix; Discovery Routing and AI context; Security Checklist and Inventories; Pattern-to-Checklist Traceability
+  - `.xlsx` 4-Sheet Workbook — Security Pattern Matrix; Discovery Routing and AI context; Security Checklist and Inventories; Pattern-to-Checklist Traceability
 
 ---
 
@@ -87,7 +87,7 @@ sar-assist/
 │       ├── sarAiEngine.ts                   # Project-tagged AI summary prompt & streaming pipeline
 │       ├── sarV5Engine.ts                   # Control library mapping & validation engine
 │       ├── patternLearningEngine.ts         # Architecture pattern classification engine
-│       ├── exportGenerator.ts               # 4-Sheet Excel (.xls) and printable PDF/HTML generators
+│       ├── exportGenerator.ts               # Four-sheet workbook data; native XLSX writer loads on demand
 │       ├── seedData.ts                      # Sample SAR scenarios & browser session storage helpers
 │       └── llmConfig.ts                     # Ephemeral key validation helpers
 ├── index.html                               # Application HTML entry point
@@ -107,3 +107,5 @@ MIT
 Current final page: Excel export package first, AI summary and checklist previews below. PDF and final submission/record lock are not exposed in this release. Hosting and AI scope choices are contained inside the discovery pattern lanes.
 
 Request IDs use `RITM` followed by seven digits throughout the app and Excel, for example `RITM7884499`. Existing local demo drafts are migrated on restore. Locally generated draft IDs are placeholders and do not create a ServiceNow record.
+
+Loading performance: later workflow screens and AI settings are lazy-loaded. The XLSX writer loads only on download. `npm run build` enforces a 500 KB maximum per JavaScript chunk and checks the initial-load budget. Run `npm test` for scope and six native XLSX export scenarios.
