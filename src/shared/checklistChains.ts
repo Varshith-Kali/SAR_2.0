@@ -1,5 +1,15 @@
 import { AnswerEntry, ModuleCode } from './types';
 
+/** Only explicitly saved context may be presented as a confirmed architecture fact. */
+export function getConfirmedThreadValues(answers: Record<string, AnswerEntry>, key: string, id: string): Record<string, string> {
+  const entry = answers[key];
+  if (!entry || entry.state === 'inactive' || !entry.value || typeof entry.value !== 'object' || Array.isArray(entry.value)) return {};
+  const map = entry.value as Record<string, unknown>;
+  const row = Object.hasOwn(map, id) ? map[id] : undefined;
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return {};
+  return Object.fromEntries(Object.entries(row).filter(([key, value]) => !['__proto__', 'constructor', 'prototype'].includes(key) && typeof value === 'string')) as Record<string, string>;
+}
+
 // ============================================================================
 // 1. SIDE-BY-SIDE USER TYPE & PLATFORM THREAD MATRIX DEFINITIONS
 // ============================================================================

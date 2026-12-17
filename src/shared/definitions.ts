@@ -7,6 +7,7 @@ import {
   ScenarioTestCase,
   UserPersona,
 } from './types';
+import { adaptPatternPreliminary, PATTERN_EXTRA_QUESTIONS, PATTERN_ROUTING_RULES } from './securityPatterns';
 
 export const USER_PERSONAS: UserPersona[] = [
   {
@@ -4714,14 +4715,14 @@ export const DEFAULT_RULES: RuleDefinition[] = [
 ];
 
 export const DEFAULT_DEFINITION_VERSION: DefinitionVersion = {
-  versionId: 'def-v1.5.0',
-  versionNumber: 5,
-  publishedAt: '2026-10-24T02:30:00Z',
+  versionId: 'def-v1.7.0',
+  versionNumber: 7,
+  publishedAt: '2026-12-17T00:00:00Z',
   publishedBy: 'Enterprise Security Architecture Governance',
-  changelog: 'Deep question-level dependency graph: fact-only options separated from unlock triggers, multi-path convergence on shared questions, and dynamic Mandatory elevation.',
+  changelog: 'Unified pattern groups, conditional staff-portal and data-context discovery, and shared architecture/review traceability.',
   modules: MODULE_CATALOG,
-  questions: [...PRELIMINARY_QUESTIONS, ...DETAILED_MODULE_QUESTIONS],
-  rules: DEFAULT_RULES,
+  questions: [...PRELIMINARY_QUESTIONS.map(adaptPatternPreliminary), ...PATTERN_EXTRA_QUESTIONS, ...DETAILED_MODULE_QUESTIONS],
+  rules: [...DEFAULT_RULES, ...PATTERN_ROUTING_RULES],
 };
 
 // ============================================================================

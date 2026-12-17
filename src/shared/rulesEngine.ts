@@ -868,7 +868,7 @@ export function evaluateSAR(
   const overrideTriggersFired: string[] = [];
   const suppressedByNarrowing: ModuleCode[] = [];
 
-  if (isPureEnhancement && isMinorChange) {
+  if (isPureEnhancement && isMinorChange && effectiveAnswers.SECURITY_PATTERN_MODE !== 'parallel-v1') {
     if (flags.pii_or_pci_in_scope) {
       overrideTriggersFired.push('Sensitive PII or PCI card data in scope (P21/P26)');
     }
@@ -1183,6 +1183,13 @@ export function evaluateSAR(
 
   // Step 6: Run Consistency & Contradiction Checks (Section 6.6 & Page 32)
   const contradictions: ContradictionWarning[] = [];
+  const patternAssets = Array.isArray(effectiveAnswers.PX_ASSETS) ? effectiveAnswers.PX_ASSETS as string[] : [];
+  if (effectiveAnswers.P19 === 'no' && patternAssets.some(id => ['database', 'files', 'backup'].includes(id))) {
+    contradictions.push({ id: 'CONTRA_PATTERN_DATA_ASSETS', code: 'CHK-08', severity: 'warning', title: 'Data-bearing assets selected with no data handling', explanation: 'The resource pattern includes a database, file share or backup service, while data handling is out of scope. Reconcile the scope or explain the exception before submission.', involvedQuestions: ['P19', 'PX_ASSETS'], moduleCode: 'M4' });
+  }
+  if (effectiveAnswers.P28 === 'no' && patternAssets.includes('llm')) {
+    contradictions.push({ id: 'CONTRA_PATTERN_AI_ASSET', code: 'CHK-09', severity: 'warning', title: 'LLM asset selected with AI out of scope', explanation: 'The resource pattern includes an LLM or model endpoint, but the AI deployment context says no AI. Reconcile these selections or explain the exception.', involvedQuestions: ['P28', 'PX_ASSETS'], moduleCode: 'M15' });
+  }
 
   // Contradiction 1: Internet exposure selected with no external boundary crossing
   if (flags.internet_facing && p15 === 'no') {
@@ -1684,29 +1691,20 @@ export function evaluateFlowGates(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
 ): FlowGateStatus {
-  const evalRes =
-    sar.evaluation ||
-    evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition);
+  // Gate decisions must reflect the current answers, never a stale/client-provided cache.
+  const evalRes = evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition);
 
   const isSubmitted = sar.status === 'submitted';
 
-  // 1. Phase 1: Request Basics (M0) Mandatory Checks
+  // Request context is part of discovery. Only name and purpose are mandatory.
   const missingBasicsFields: string[] = [];
   const b = sar.basics;
   if (!b.projectName?.trim()) missingBasicsFields.push('Project Name');
   if (!b.businessRequirement?.trim()) missingBasicsFields.push('Business Requirement & Purpose');
-  if (!b.targetGoLiveDate?.trim()) missingBasicsFields.push('Target Go-Live Date');
-  if ((b.connectedAppIds?.length || 0) === 0 && (b.customConnectedApps?.length || 0) === 0) {
-    missingBasicsFields.push('At least 1 Connected Application (CMDB or Custom)');
-  }
-  const ticketTrimmed = (b.ticketNo || '').trim();
-  if (!ticketTrimmed) {
-    missingBasicsFields.push('ServiceNow Ticket');
-  } else if (!/^(INC|RITM|CHG|REQ|SAR)[0-9]{5,10}$/i.test(ticketTrimmed)) {
-    missingBasicsFields.push('Valid ServiceNow Ticket Format (e.g. RITM0094821)');
-  }
+  if ((b.projectName?.length || 0) > 200) missingBasicsFields.push('Project name must be 200 characters or fewer');
+  if ((b.businessRequirement?.length || 0) > 1500) missingBasicsFields.push('Business purpose must be 1500 characters or fewer');
   if (detectLiveSecretInText(b.projectName) || detectLiveSecretInText(b.businessRequirement)) {
-    missingBasicsFields.push('Remove flagged secrets or injection patterns in Request Basics');
+    missingBasicsFields.push('Remove flagged secrets or unsafe content in request context');
   }
 
   const basicsComplete = missingBasicsFields.length === 0;
@@ -1732,11 +1730,16 @@ export function evaluateFlowGates(
 
     for (const q of reqQsInStage) {
       const val = getStoredAnswerValue(sar.answers, q.id);
-      const isAns =
+      let isAns =
         val !== undefined &&
         val !== null &&
         val !== '' &&
         !(Array.isArray(val) && val.length === 0);
+      if (isAns && sar.answers.SECURITY_PATTERN_MODE?.value === 'parallel-v1' && q.options?.length) {
+        const selected = Array.isArray(val) ? val.map(String) : [String(val)];
+        const exclusive = new Set(q.options.filter(o => o.exclusive || ['none', 'none_headless', 'none_of_these', 'not_sure', 'not_decided', 'none_or_not_sure'].includes(o.id)).map(o => o.id));
+        isAns = selected.every(id => q.options!.some(o => o.id === id)) && !(selected.length > 1 && selected.some(id => exclusive.has(id))) && (q.answerType === 'multi_select' || selected.length === 1);
+      }
       if (isAns) {
         answeredReq++;
       } else {
@@ -1785,6 +1788,12 @@ export function evaluateFlowGates(
       val !== '' &&
       !(Array.isArray(val) && val.length === 0);
 
+    const suppliedText = [typeof val === 'string' ? val : '', entry?.comment, entry?.naReason, entry?.unknownOwner, entry?.unknownNote].filter((v): v is string => typeof v === 'string');
+    if (suppliedText.some(text => text.length > 4000 || detectLiveSecretInText(text))) {
+      missingDetailedQuestions.push({ code: q.code, moduleId: q.moduleId, reason: 'Remove flagged secrets or unsafe content; keep each text entry within 4000 characters' });
+      continue;
+    }
+
     if (!isAns && isReq) {
       missingDetailedQuestions.push({
         code: q.code,
@@ -1815,7 +1824,7 @@ export function evaluateFlowGates(
 
   const blockingReasons: string[] = [];
   if (!basicsComplete) {
-    blockingReasons.push(`Request Basics: Missing ${missingBasicsFields.join(', ')}.`);
+    blockingReasons.push(`Discovery context: ${missingBasicsFields.join(', ')}.`);
   }
   if (!preliminaryComplete && missingPreliminaryCodes.length > 0) {
     blockingReasons.push(
@@ -1833,7 +1842,8 @@ export function evaluateFlowGates(
     );
   }
 
-  const canAccessPreliminary = isSubmitted || basicsComplete;
+  // The requester must be able to open discovery to fill its context fields.
+  const canAccessPreliminary = true;
   const canAccessModules = isSubmitted || preliminaryComplete;
   const canAccessReview = isSubmitted || (preliminaryComplete && modulesComplete);
   const canSubmit =

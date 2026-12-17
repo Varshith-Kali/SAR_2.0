@@ -20,12 +20,10 @@ import { ApiConfigDialog } from './components/ApiConfigDialog';
 import { ArchitectureFlowView } from './components/ArchitectureFlowView';
 import { DetailedModulesView } from './components/DetailedModulesView';
 import {
-  CyberNodeUnderline,
-  CyberScrollTrace,
   smoothScrollToY,
 } from './components/CyberScrollTrace';
 import { PreliminaryChecklistView } from './components/PreliminaryChecklistView';
-import { RequestBasicsView } from './components/RequestBasicsView';
+import { WorkflowNav } from './components/WorkflowNav';
 import { ReviewAndSubmitView } from './components/ReviewAndSubmitView';
 import { useLLMConfig } from './hooks/useLlmConfig';
 import {
@@ -34,7 +32,6 @@ import {
 } from './shared/definitions';
 import {
   generateExcelWorkbookXML,
-  generatePrintableReportHTML,
   sanitizeFilename,
 } from './shared/exportGenerator';
 import { PROVIDER_MODELS } from './shared/llmConfig';
@@ -101,8 +98,11 @@ export default function App() {
   const [activeSar, setActiveSar] = useState<SARRecord>(() =>
     loadBrowserSessionForRequester(USER_PERSONAS[0])
   );
-  // Open the active screen (defaults to Phase 1 Request Basics)
+  // Restore legacy sessions into the merged discovery workflow and enforce gates.
   const [activeView, setActiveView] = useState<ActiveView>(() => {
+    const gates = evaluateFlowGates(activeSar);
+    if (!gates.canAccessModules) return 'preliminary';
+    if (activeSar.lastActiveScreen === 'review' && !gates.canAccessReview) return 'modules';
     if (
       activeSar.lastActiveScreen === 'modules' ||
       activeSar.lastActiveScreen === 'preliminary' ||
@@ -110,11 +110,11 @@ export default function App() {
       activeSar.lastActiveScreen === 'review' ||
       activeSar.lastActiveScreen === 'basics'
     ) {
-      return activeSar.lastActiveScreen;
+      return activeSar.lastActiveScreen === 'basics' ? 'preliminary' : activeSar.lastActiveScreen;
     }
-    return 'basics';
+    return 'preliminary';
   });
-  const [activePrelimStage, setActivePrelimStage] = useState<number>(1);
+  const [activePrelimStage, setActivePrelimStage] = useState<number>(2);
   const [activeModuleCode, setActiveModuleCode] = useState<ModuleCode>('M1');
   const [sampleVariantCounter, setSampleVariantCounter] = useState<number>(0);
 
@@ -211,10 +211,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  // Always reset scroll position to the top of the page when switching views, stages, or checklist modules
+  // Pattern navigation owns its canvas scroll; only review screens reset the page.
   useEffect(() => {
-    scrollToPageTop();
-  }, [activeView, activePrelimStage, activeModuleCode]);
+    if (activeView !== 'preliminary') scrollToPageTop();
+  }, [activeView, activeModuleCode]);
 
   // Track scroll position for seamless top header borderless blending (RAF throttled for 120fps smoothness)
   useEffect(() => {
@@ -311,15 +311,15 @@ export default function App() {
     const populated = fillRandomSampleSessionForRequester(currentPersona, nextVariant);
     activeSarRef.current = populated;
     setActiveSar(populated);
-    setActivePrelimStage(4);
+    setActivePrelimStage(2);
     setActiveModuleCode('M1');
     setScopeChangeNotice(null);
     setMobileMenuOpen(false);
-    setActiveView('review');
+    setActiveView('preliminary');
     setLastSavedTime(getFormattedISTTime());
     pushToast(
       `All Steps Populated (${populated.displayId})`,
-      'Filled Request Basics, Preliminary Discovery, and Security Checklist. Showing 2-Sheet Excel Report.',
+      'Loaded an example. Explore its discovery, security review, architecture and reports.',
       'success'
     );
   };
@@ -329,11 +329,11 @@ export default function App() {
     const fresh = clearBrowserSessionForRequester(currentPersona);
     activeSarRef.current = fresh;
     setActiveSar(fresh);
-    setActivePrelimStage(1);
+    setActivePrelimStage(2);
     setActiveModuleCode('M1');
     setScopeChangeNotice(null);
     setMobileMenuOpen(false);
-    setActiveView('basics');
+    setActiveView('preliminary');
     setLastSavedTime(getFormattedISTTime());
     pushToast(
       'Session Reset',
@@ -352,22 +352,27 @@ export default function App() {
       return;
     }
 
-    const targetScreen = explicitScreen || sar.lastActiveScreen || 'basics';
+    const targetScreen = explicitScreen || sar.lastActiveScreen || 'preliminary';
+    if (targetScreen !== 'preliminary' && !gates.basicsComplete) {
+      pushToast('Complete request context', gates.missingBasicsFields.join(' · '), 'warning');
+      setActiveView('preliminary');
+      return;
+    }
 
     if (targetScreen === 'review') {
       if (gates.canAccessReview) {
         setActiveView('review');
       } else if (gates.canAccessModules) {
         pushToast(
-          'Phase 5 Locked',
-          `${gates.missingDetailedQuestions.length} checklist questions remaining before Review & Submit.`,
+          'Step 4 Locked',
+          `${gates.missingDetailedQuestions.length} checklist questions remaining before Review & Export.`,
           'warning'
         );
         setActiveModuleCode(gates.missingDetailedQuestions[0]?.moduleId || 'M1');
         setActiveView('modules');
       } else if (gates.canAccessPreliminary) {
         pushToast(
-          'Phase 5 Locked',
+          'Step 4 Locked',
           `Complete Preliminary Discovery (${gates.missingPreliminaryCodes.length} remaining) first.`,
           'warning'
         );
@@ -375,11 +380,11 @@ export default function App() {
         setActiveView('preliminary');
       } else {
         pushToast(
-          'Phase 1 Required',
-          `Complete ${gates.missingBasicsFields.length} required fields in Request Basics first.`,
+          'Project context required',
+          `Complete ${gates.missingBasicsFields.length} required fields in Request context first.`,
           'warning'
         );
-        setActiveView('basics');
+        setActiveView('preliminary');
       }
       return;
     }
@@ -389,7 +394,7 @@ export default function App() {
         setActiveView('flow');
       } else if (gates.canAccessPreliminary) {
         pushToast(
-          'Phase 4 Locked',
+          'Step 3 Locked',
           `Complete Preliminary Discovery (${gates.missingPreliminaryCodes.length} remaining) to view Architecture Flow.`,
           'warning'
         );
@@ -397,11 +402,11 @@ export default function App() {
         setActiveView('preliminary');
       } else {
         pushToast(
-          'Phase 1 Required',
-          `Complete ${gates.missingBasicsFields.length} required fields in Request Basics first.`,
+          'Project context required',
+          `Complete ${gates.missingBasicsFields.length} required fields in Request context first.`,
           'warning'
         );
-        setActiveView('basics');
+        setActiveView('preliminary');
       }
       return;
     }
@@ -419,7 +424,7 @@ export default function App() {
         setActiveView('modules');
       } else if (gates.canAccessPreliminary) {
         pushToast(
-          'Phase 3 Locked',
+          'Step 2 Locked',
           `Complete Preliminary Discovery (${gates.missingPreliminaryCodes.length} remaining) to unlock Checklist.`,
           'warning'
         );
@@ -427,11 +432,11 @@ export default function App() {
         setActiveView('preliminary');
       } else {
         pushToast(
-          'Phase 1 Required',
-          `Complete ${gates.missingBasicsFields.length} required fields in Request Basics first.`,
+          'Project context required',
+          `Complete ${gates.missingBasicsFields.length} required fields in Request context first.`,
           'warning'
         );
-        setActiveView('basics');
+        setActiveView('preliminary');
       }
       return;
     }
@@ -439,94 +444,36 @@ export default function App() {
     if (targetScreen === 'preliminary') {
       if (gates.canAccessPreliminary) {
         const requestedStage =
-          sar.lastActiveStage === 5 && gates.preliminaryComplete
-            ? 5
-            : Math.min(sar.lastActiveStage || 1, gates.maxUnlockedStage);
+          Math.max(1, Math.min(4, sar.lastActiveStage || 1, gates.maxUnlockedStage));
         setActivePrelimStage(requestedStage);
         setActiveView('preliminary');
       } else {
         pushToast(
-          'Phase 2 Locked',
-          `Complete ${gates.missingBasicsFields.length} required fields in Request Basics first.`,
+          'Complete project context',
+          `Complete ${gates.missingBasicsFields.length} required fields in Request context first.`,
           'warning'
         );
-        setActiveView('basics');
+        setActiveView('preliminary');
       }
       return;
     }
 
-    setActiveView('basics');
+    setActiveView('preliminary');
   };
 
   const handleUpdateBasics = (patch: Partial<RequestBasicsData>) => {
     const currentSar = activeSarRef.current;
     const nextBasics = { ...currentSar.basics, ...patch };
     const now = new Date().toISOString();
-    let nextAnswers = currentSar.answers;
-    let nextEvaluation = currentSar.evaluation;
-
-    // Automatically wire Phase 1 Preliminary Data Types into Stage 1 (P21 & P20)
-    if (patch.preliminaryDataTypes !== undefined) {
-      const DATA_TYPE_TO_P21: Record<string, string> = {
-        'Personal data (PII)': 'pii',
-        'Card data (PCI)': 'pci',
-        'Financial records': 'financial',
-        'Login secrets or keys': 'secrets_keys',
-        'Source code or IP': 'source_code_ip',
-        'Logs and telemetry': 'logs_telemetry',
-        'Configuration data': 'config_metadata',
-      };
-      const mappedP21 = patch.preliminaryDataTypes
-        .map((dt) => DATA_TYPE_TO_P21[dt])
-        .filter(Boolean);
-
-      nextAnswers = {
-        ...currentSar.answers,
-        P21: {
-          questionId: 'P21',
-          value: mappedP21,
-          state: 'active',
-          updatedBy: currentPersona.name,
-          updatedAt: now,
-          history: currentSar.answers.P21?.history || [],
-        },
-      };
-
-      if (!currentSar.answers.P20?.value && mappedP21.length > 0) {
-        const inferredSensitivity = mappedP21.some((id) =>
-          ['pii', 'pci', 'secrets_keys'].includes(id)
-        )
-          ? 'sensitive'
-          : mappedP21.some((id) => ['financial', 'source_code_ip'].includes(id))
-          ? 'confidential'
-          : 'internal';
-        nextAnswers.P20 = {
-          questionId: 'P20',
-          value: inferredSensitivity,
-          state: 'active',
-          updatedBy: currentPersona.name,
-          updatedAt: now,
-          history: [],
-        };
-      }
-
-      const def = getPinnedDefinition(currentSar);
-      nextEvaluation = evaluateSAR(
-        nextAnswers,
-        currentSar.tables,
-        currentSar.manualCategories,
-        def
-      );
-    }
 
     const nextSar: SARRecord = {
       ...currentSar,
       basics: nextBasics,
-      answers: nextAnswers,
-      evaluation: nextEvaluation,
+      answers: currentSar.answers,
+      evaluation: currentSar.evaluation,
       updatedBy: currentPersona.name,
       updatedAt: now,
-      lastActiveScreen: 'basics',
+      lastActiveScreen: 'preliminary',
     };
     persistSessionSar(nextSar, undefined, true);
   };
@@ -648,7 +595,7 @@ export default function App() {
       if (removedMods.length > 0) {
         summaryParts.push(`${removedMods.length} section(s) removed (answers preserved)`);
       }
-      pushToast(
+      if (activeView !== 'preliminary') pushToast(
         'Checklist Scope Updated',
         summaryParts.join(' · '),
         'default',
@@ -806,7 +753,7 @@ export default function App() {
 
     pushToast(
       `${lockedSar.displayId} Submitted Successfully`,
-      `Your Security Architecture Review has been locked (SHA-256: ${sha256.slice(0, 12)}...) and is ready for PDF & Excel export.`,
+      `Your Security Architecture Review has been locked (SHA-256: ${sha256.slice(0, 12)}...) and is ready for Excel export.`,
       'success'
     );
   };
@@ -830,42 +777,31 @@ export default function App() {
     );
   };
 
-  const handleExportPDF = (sar: SARRecord) => {
-    const def = getPinnedDefinition(sar);
-    const html = generatePrintableReportHTML(sar, def);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = sanitizeFilename(
-      `${sar.displayId}_Rev${sar.revisionNo}_Security_Architecture_Report.html`
-    );
-    a.click();
-    URL.revokeObjectURL(url);
-
-    pushToast(
-      'Archival Report Exported',
-      `Downloaded ${sar.displayId} Revision ${sar.revisionNo} printable security report.`,
-      'success'
-    );
-  };
-
   const handleExportExcel = (sar: SARRecord) => {
     const def = getPinnedDefinition(sar);
+    const gates = evaluateFlowGates(sar, def);
+    if (!gates.canAccessReview) {
+      pushToast('Complete mandatory checklist items', gates.blockingReasons.join(' '), 'warning');
+      if (gates.missingDetailedQuestions.length) {
+        setActiveModuleCode(gates.missingDetailedQuestions[0].moduleId);
+        setActiveView('modules');
+      } else setActiveView('preliminary');
+      return;
+    }
     const xml = generateExcelWorkbookXML(sar, def);
     const blob = new Blob([xml], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = sanitizeFilename(
-      `${sar.displayId}_Rev${sar.revisionNo}_SAR_2Sheet_Report.xls`
+      `${sar.displayId}_Rev${sar.revisionNo}_SAR_Pattern_Review.xls`
     );
     a.click();
     URL.revokeObjectURL(url);
 
     pushToast(
-      '2-Sheet Excel Workbook Exported',
-      `Downloaded ${sar.displayId} Excel report (Sheet 1: Preliminary Questions & Options, Sheet 2: Security Questionnaire).`,
+      'Security Pattern Workbook Exported',
+      `Downloaded ${sar.displayId} Excel report with four linked sheets: security pattern, discovery selections, security checklist and checklist map.`,
       'success'
     );
   };
@@ -876,10 +812,10 @@ export default function App() {
       : `${activeSar.evaluation?.completionPercentage || 0}% Ready`;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className={`app-shell ${activeView === 'preliminary' ? 'app-discovery' : ''} min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]`}>
       {/* TOP NAVIGATION BAR (Streamlined & Clean with Seamless Continuous Checked Pattern) */}
       <header
-        className={`sticky top-0 z-40 bg-studio-grid bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md transition-all duration-200 ${
+        className={`sar-navbar sticky top-0 z-40 bg-studio-grid bg-white/90 dark:bg-zinc-950/90 backdrop-blur-md transition-all duration-200 ${
           isScrolled
             ? 'border-b border-zinc-200/80 dark:border-zinc-800 shadow-2xs'
             : 'border-b border-transparent'
@@ -895,7 +831,7 @@ export default function App() {
             >
               <span
                 aria-hidden="true"
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-zinc-950 text-white border border-zinc-800 dark:border-zinc-700 inline-flex items-center justify-center shadow-xs shrink-0"
+                className="sar-brand-logo w-9 h-9 sm:w-10 sm:h-10 rounded-full inline-flex items-center justify-center shrink-0"
               >
                 <svg
                   viewBox="0 0 24 24"
@@ -1060,287 +996,13 @@ export default function App() {
         </AnimatePresence>
       </header>
 
-      {/* INTERACTIVE CYBERSECURITY SCROLL TRACE RAIL (Moves 1:1 with page scroll on wide viewports) */}
-      <CyberScrollTrace
-        activeView={activeView}
-        stageKey={`${activeView}-${activePrelimStage}-${activeModuleCode}`}
-        completionPercentage={activeSar.evaluation?.completionPercentage || 0}
-      />
-
-      {/* COMPACT ARCHITECTURAL GRID TITLE HEADER WITH VECTOR NODE-TRACE ACCENT */}
-      <div className="relative bg-studio-grid bg-white/90 dark:bg-zinc-950/90 border-b border-zinc-200/80 dark:border-zinc-800 py-3.5 sm:py-4 px-4 sm:px-6 text-center overflow-hidden">
-        <div className="max-w-4xl mx-auto flex flex-col items-center">
-          <h1 className="font-display text-lg sm:text-2xl font-extrabold tracking-tight leading-tight">
-            <span className="block text-zinc-950 dark:text-white">Security Review Checklist</span>
-            <span className="block text-zinc-400 dark:text-zinc-500">in minutes.</span>
-          </h1>
-          <CyberNodeUnderline className="mt-1" />
-        </div>
-      </div>
-
-      {/* STRICTLY 1-ROW 5-PHASE INTAKE STEPPER DOCK (SAR Unique ID + 5 Phases in 1 Line) */}
-      <div className="max-w-6xl w-full mx-auto px-4 sm:px-6 xl:pl-14 pt-3.5 pb-1">
-        <div className="sar-glass-card rounded-full border border-zinc-200/90 dark:border-zinc-800 px-2.5 sm:px-3.5 py-1.5 flex flex-nowrap items-center justify-between gap-1.5 overflow-x-auto no-scrollbar text-[11px] sm:text-xs">
-          {/* SAR Unique ID on the same single line */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <span className="font-mono text-[11px] font-bold px-2.5 py-1 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 tabular-nums whitespace-nowrap shrink-0">
-              {activeSar.displayId}
-            </span>
-            <span
-              aria-hidden="true"
-              className="h-3.5 w-px bg-zinc-200 dark:bg-zinc-800 shrink-0"
-            />
-          </div>
-
-          {/* 5-Step Tamperproof Intake Stepper on the same single line */}
-          <div className="flex flex-nowrap items-center gap-0.5 sm:gap-1 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveView('basics');
-              }}
-              className={`sar-glass-step-btn inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'basics'
-                  ? 'sar-active border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-2xs'
-                  : 'border-transparent text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-              }`}
-            >
-              {activeFlowGates.basicsComplete && (
-                <Check
-                  className={`w-3 h-3 shrink-0 ${
-                    activeView === 'basics'
-                      ? 'text-white dark:text-zinc-950'
-                      : 'text-zinc-900 dark:text-zinc-100'
-                  }`}
-                />
-              )}
-              <span className="hidden sm:inline">1. Request Basics</span>
-              <span className="sm:hidden">1. Basics</span>
-            </button>
-
-            <span className="text-zinc-300 dark:text-zinc-700 text-[10px] shrink-0">→</span>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!activeFlowGates.canAccessPreliminary) {
-                  pushToast(
-                    'Phase 2 Locked',
-                    `Complete the ${activeFlowGates.missingBasicsFields.length} required fields in Request Basics first.`,
-                    'warning'
-                  );
-                  setActiveView('basics');
-                  return;
-                }
-                setActivePrelimStage(
-                  Math.min(
-                    activePrelimStage <= 6 ? activePrelimStage : 1,
-                    activeFlowGates.maxUnlockedStage
-                  )
-                );
-                setActiveView('preliminary');
-              }}
-              className={`sar-glass-step-btn inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'preliminary'
-                  ? 'sar-active border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-2xs'
-                  : activeFlowGates.canAccessPreliminary
-                  ? 'border-transparent text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-                  : 'border-transparent text-zinc-400 dark:text-zinc-600'
-              }`}
-            >
-              {!activeFlowGates.canAccessPreliminary ? (
-                <Lock className="w-3 h-3 shrink-0" />
-              ) : activeFlowGates.preliminaryComplete ? (
-                <Check
-                  className={`w-3 h-3 shrink-0 ${
-                    activeView === 'preliminary'
-                      ? 'text-white dark:text-zinc-950'
-                      : 'text-zinc-900 dark:text-zinc-100'
-                  }`}
-                />
-              ) : null}
-              <span className="hidden lg:inline">2. Preliminary Discovery</span>
-              <span className="lg:hidden">2. Preliminary</span>
-            </button>
-
-            <span className="text-zinc-300 dark:text-zinc-700 text-[10px] shrink-0">→</span>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!activeFlowGates.canAccessModules) {
-                  if (!activeFlowGates.canAccessPreliminary) {
-                    pushToast(
-                      'Phase 3 Locked',
-                      'Complete Phase 1 Request Basics first.',
-                      'warning'
-                    );
-                    setActiveView('basics');
-                  } else {
-                    pushToast(
-                      'Phase 3 Locked',
-                      `Complete Preliminary Discovery (${activeFlowGates.missingPreliminaryCodes.length} remaining) to unlock Checklist.`,
-                      'warning'
-                    );
-                    setActivePrelimStage(activeFlowGates.maxUnlockedStage);
-                    setActiveView('preliminary');
-                  }
-                  return;
-                }
-                setActiveView('modules');
-              }}
-              className={`sar-glass-step-btn inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'modules'
-                  ? 'sar-active border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-2xs'
-                  : activeFlowGates.canAccessModules
-                  ? 'border-transparent text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-                  : 'border-transparent text-zinc-400 dark:text-zinc-600'
-              }`}
-            >
-              {!activeFlowGates.canAccessModules ? (
-                <Lock className="w-3 h-3 shrink-0" />
-              ) : activeFlowGates.modulesComplete ? (
-                <Check
-                  className={`w-3 h-3 shrink-0 ${
-                    activeView === 'modules'
-                      ? 'text-white dark:text-zinc-950'
-                      : 'text-zinc-900 dark:text-zinc-100'
-                  }`}
-                />
-              ) : null}
-              <span className="hidden xl:inline">
-                3. Checklist (
-                {activeSar.evaluation?.activeModules.filter(
-                  (m) => m.code !== 'M0' && m.code !== 'M17'
-                ).length || 0}{' '}
-                Sections)
-              </span>
-              <span className="hidden md:inline xl:hidden">
-                3. Checklist (
-                {activeSar.evaluation?.activeModules.filter(
-                  (m) => m.code !== 'M0' && m.code !== 'M17'
-                ).length || 0}
-                )
-              </span>
-              <span className="md:hidden">3. Checklist</span>
-            </button>
-
-            <span className="text-zinc-300 dark:text-zinc-700 text-[10px] shrink-0">→</span>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!activeFlowGates.canAccessModules) {
-                  if (!activeFlowGates.canAccessPreliminary) {
-                    pushToast(
-                      'Phase 4 Locked',
-                      'Complete Phase 1 Request Basics first.',
-                      'warning'
-                    );
-                    setActiveView('basics');
-                  } else {
-                    pushToast(
-                      'Phase 4 Locked',
-                      `Complete Preliminary Discovery (${activeFlowGates.missingPreliminaryCodes.length} remaining) to view Architecture Flow.`,
-                      'warning'
-                    );
-                    setActivePrelimStage(activeFlowGates.maxUnlockedStage);
-                    setActiveView('preliminary');
-                  }
-                  return;
-                }
-                setActiveView('flow');
-              }}
-              className={`sar-glass-step-btn inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'flow'
-                  ? 'sar-active border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-2xs'
-                  : activeFlowGates.canAccessModules
-                  ? 'border-transparent text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-                  : 'border-transparent text-zinc-400 dark:text-zinc-600'
-              }`}
-            >
-              {!activeFlowGates.canAccessModules ? (
-                <Lock className="w-3 h-3 shrink-0" />
-              ) : activeFlowGates.preliminaryComplete ? (
-                <Check
-                  className={`w-3 h-3 shrink-0 ${
-                    activeView === 'flow'
-                      ? 'text-white dark:text-zinc-950'
-                      : 'text-zinc-900 dark:text-zinc-100'
-                  }`}
-                />
-              ) : null}
-              <span className="hidden lg:inline">4. Architecture Flow</span>
-              <span className="lg:hidden">4. Flow</span>
-            </button>
-
-            <span className="text-zinc-300 dark:text-zinc-700 text-[10px] shrink-0">→</span>
-
-            <button
-              type="button"
-              onClick={() => {
-                if (!activeFlowGates.canAccessReview) {
-                  if (!activeFlowGates.canAccessPreliminary) {
-                    pushToast(
-                      'Phase 5 Locked',
-                      'Complete Phase 1 Request Basics first.',
-                      'warning'
-                    );
-                    setActiveView('basics');
-                  } else if (!activeFlowGates.canAccessModules) {
-                    pushToast(
-                      'Phase 5 Locked',
-                      `Complete Preliminary Discovery (${activeFlowGates.missingPreliminaryCodes.length} remaining) first.`,
-                      'warning'
-                    );
-                    setActivePrelimStage(activeFlowGates.maxUnlockedStage);
-                    setActiveView('preliminary');
-                  } else {
-                    pushToast(
-                      'Phase 5 Locked',
-                      `Answer remaining ${activeFlowGates.missingDetailedQuestions.length} checklist questions before Review & Submit.`,
-                      'warning'
-                    );
-                    if (activeFlowGates.missingDetailedQuestions[0]) {
-                      setActiveModuleCode(activeFlowGates.missingDetailedQuestions[0].moduleId);
-                    }
-                    setActiveView('modules');
-                  }
-                  return;
-                }
-                setActiveView('review');
-              }}
-              className={`sar-glass-step-btn inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-full border transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'review'
-                  ? 'sar-active border-zinc-950 dark:border-white bg-zinc-950 text-white dark:bg-white dark:text-zinc-950 font-semibold shadow-2xs'
-                  : activeFlowGates.canAccessReview
-                  ? 'border-transparent text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100/80 dark:hover:bg-zinc-800/80'
-                  : 'border-transparent text-zinc-400 dark:text-zinc-600'
-              }`}
-            >
-              {!activeFlowGates.canAccessReview ? (
-                <Lock className="w-3 h-3 shrink-0" />
-              ) : activeFlowGates.canSubmit || activeSar.status === 'submitted' ? (
-                <Check
-                  className={`w-3 h-3 shrink-0 ${
-                    activeView === 'review'
-                      ? 'text-white dark:text-zinc-950'
-                      : 'text-zinc-900 dark:text-zinc-100'
-                  }`}
-                />
-              ) : null}
-              <span>
-                5. {activeSar.status === 'submitted' ? 'Submitted' : 'Review & Submit'}
-              </span>
-            </button>
-          </div>
-        </div>
-      </div>
+      <WorkflowNav active={activeView} gates={activeFlowGates} onNavigate={view => handleNavigatePhase(activeSar, view)} />
 
       {/* MAIN VIEWPORT WITH SUBTLE COMPOSITOR ANIMATION */}
-      <div className="flex-1">
+      <div className="app-main flex-1">
         <AnimatePresence mode="wait" onExitComplete={scrollToPageTop}>
           <motion.div
+            className="view-transition"
             key={activeView}
             initial={{ opacity: 0, y: 5 }}
             animate={{ opacity: 1, y: 0 }}
@@ -1349,38 +1011,23 @@ export default function App() {
             onAnimationStart={scrollToPageTop}
             style={{ willChange: 'opacity, transform' }}
           >
-            {activeView === 'basics' && (
-              <RequestBasicsView
-                sar={activeSar}
-                onUpdateBasics={handleUpdateBasics}
-                onContinueToPreliminary={() => {
-                  scrollToPageTop();
-                  setActivePrelimStage(1);
-                  setActiveView('preliminary');
-                  pushToast(
-                    'Phase 2 Unlocked',
-                    'Request Basics complete. Starting Stage 1 of the Preliminary Checklist.',
-                    'success'
-                  );
-                }}
-              />
-            )}
-
             {activeView === 'preliminary' && (
               <PreliminaryChecklistView
                 sar={activeSar}
                 definition={getPinnedDefinition(activeSar)}
                 activeStage={activePrelimStage}
-                onChangeStage={(st) => {
-                  scrollToPageTop();
-                  setActivePrelimStage(st);
-                }}
+                onUpdateBasics={handleUpdateBasics}
+                onChangeStage={setActivePrelimStage}
                 onAnswerQuestion={handleAnswerQuestion}
                 onOpenDetailedModule={(mCode) => {
                   scrollToPageTop();
                   if (mCode === 'M0') {
-                    setActiveView('basics');
+                    setActiveView('preliminary');
                   } else {
+                    if (!activeFlowGates.canAccessModules) {
+                      pushToast('Complete your scope', 'Answer the required discovery questions to build your review.', 'warning');
+                      return;
+                    }
                     setActiveModuleCode(mCode);
                     setActiveView('modules');
                     pushToast(
@@ -1404,7 +1051,7 @@ export default function App() {
                 onSelectModule={(mCode) => {
                   scrollToPageTop();
                   if (mCode === 'M0') {
-                    setActiveView('basics');
+                    setActiveView('preliminary');
                   } else {
                     setActiveModuleCode(mCode);
                   }
@@ -1445,8 +1092,8 @@ export default function App() {
                   scrollToPageTop();
                   if (!activeFlowGates.canAccessReview) {
                     pushToast(
-                      'Phase 5 Locked',
-                      `Answer remaining ${activeFlowGates.missingDetailedQuestions.length} checklist questions before Review & Submit.`,
+                      'Step 4 Locked',
+                      `Answer remaining ${activeFlowGates.missingDetailedQuestions.length} checklist questions before Review & Export.`,
                       'warning'
                     );
                     if (activeFlowGates.missingDetailedQuestions[0]) {
@@ -1474,7 +1121,7 @@ export default function App() {
                 }}
                 onJumpToBasics={() => {
                   scrollToPageTop();
-                  setActiveView('basics');
+                  setActiveView('preliminary');
                 }}
                 onJumpToPreliminary={(stage) => {
                   scrollToPageTop();
@@ -1487,9 +1134,6 @@ export default function App() {
                   setActiveView('modules');
                 }}
                 onOverrideContradiction={handleOverrideContradiction}
-                onSubmitSAR={handleSubmitSAR}
-                onReopenAsRevision={handleReopenAsRevision}
-                onExportPDF={handleExportPDF}
                 onExportExcel={handleExportExcel}
               />
             )}
@@ -1612,31 +1256,27 @@ export default function App() {
                   </div>
                   {[
                     {
-                      label: 'Jump to Phase 1: Request Basics',
-                      action: () => setActiveView('basics'),
+                      label: 'Edit project name and purpose in discovery',
+                      action: () => setActiveView('preliminary'),
                     },
                     {
-                      label: 'Jump to Phase 2: Preliminary Discovery',
+                      label: 'Jump to Step 1: Discovery',
                       action: () => handleNavigatePhase(activeSar, 'preliminary'),
                     },
                     {
-                      label: 'Jump to Phase 3: Checklist',
+                      label: 'Jump to Step 2: Checklist',
                       action: () => handleNavigatePhase(activeSar, 'modules'),
                     },
                     {
-                      label: 'Jump to Phase 4: Architecture Flow (WHAT · WHO · HOW · WHERE)',
+                      label: 'Jump to Step 3: Architecture Flow (WHAT · WHO · HOW · WHERE)',
                       action: () => handleNavigatePhase(activeSar, 'flow'),
                     },
                     {
-                      label: 'Jump to Phase 5: Review & Submit Screen',
+                      label: 'Jump to Step 4: Review & Export Screen',
                       action: () => handleNavigatePhase(activeSar, 'review'),
                     },
                     {
-                      label: 'Download PDF Report',
-                      action: () => handleExportPDF(activeSar),
-                    },
-                    {
-                      label: 'Download 2-Sheet Excel (.xls)',
+                      label: 'Download Pattern Excel Workbook (.xls)',
                       action: () => handleExportExcel(activeSar),
                     },
                     {

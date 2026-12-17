@@ -1,3 +1,4 @@
+import { requestNumber } from './requestIdentity';
 /**
  * SAR Assist AI Summary Engine — OpenAI Responses API (`gpt-5.5` ONLY, Zero Fallbacks)
  *
@@ -14,7 +15,7 @@
 
 import { CMDB_APPLICATIONS, DEFAULT_DEFINITION_VERSION, MODULE_CATALOG } from './definitions';
 import { isConfigured, scrubApiKeyFromText, type LlmConfig } from './llmConfig';
-import { redactSensitivePatterns } from './rulesEngine';
+import { evaluateSAR, redactSensitivePatterns } from './rulesEngine';
 import {
   type DefinitionVersion,
   type PatternAnalysisResult,
@@ -168,7 +169,7 @@ export function buildCompactSarAiPayload(
   payload: CompactSarAiPayload;
   metrics: SarAiSummaryResult['tokenMetrics'];
 } {
-  const evalRes = sar.evaluation;
+  const evalRes = evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition);
   const connectedApps = sar.basics.connectedAppIds
     .map((id) => CMDB_APP_BY_ID.get(id) || id)
     .concat(sar.basics.customConnectedApps)
@@ -391,7 +392,7 @@ export function buildCompactSarAiPayload(
     .slice(0, 12);
 
   const payload: CompactSarAiPayload = {
-    displayId: clamp(sanitizeText(sar.displayId || 'SAR-DRAFT'), 40),
+    displayId: requestNumber(sar.basics.ticketNo || sar.displayId),
     revisionNo: Number(sar.revisionNo) || 1,
     basics: {
       projectName: clamp(sanitizeText(sar.basics.projectName || ''), 200),
@@ -700,7 +701,7 @@ export function buildCompactSarContextString(
     `\nCONNECTED_APPLICATIONS=${payload.basics.connectedApps.join(', ') || 'none'}` +
     `\nDECLARED_DATA_TYPES=${payload.basics.preliminaryDataTypes.join(', ') || 'none'}` +
     `\nDETECTED_SCOPE_CATEGORIES=${payload.detectedCategories.join(', ') || 'Baseline Review'}` +
-    `\nCHECKLIST_COMPLETION_SCOPE=${prelimCount} Preliminary Questions + ${detailedCount} Detailed Security Control Questions across ${payload.activeModules.length} Unlocked Sections` +
+    `\nCHECKLIST_COMPLETION_SCOPE=${prelimCount} Preliminary Questions + ${detailedCount} Detailed Security Checklist Questions across ${payload.activeModules.length} Unlocked Sections` +
     contradictionLine +
     `\nBUSINESS_REQUIREMENT_AND_PURPOSE: ${payload.basics.businessRequirement}` +
     (payload.basics.architectureSummary ? `\nARCHITECTURE_SUMMARY: ${payload.basics.architectureSummary}` : '') +
@@ -1348,7 +1349,7 @@ function buildChecklistDomainHighlights(
     .filter((g) => g.items.length > 0)
     .map((g) => ({
       stageTitle: g.stageTitle,
-      summary: `Covers ${g.items.length} answered checklist control${g.items.length === 1 ? '' : 's'} for ${resolvedProject}.`,
+      summary: `Covers ${g.items.length} answered checklist item${g.items.length === 1 ? '' : 's'} for ${resolvedProject}.`,
       keySelections: g.items.slice(0, 6),
     }));
 }
@@ -1438,8 +1439,8 @@ export async function* streamGenerateSarAiSummary(
 
   const prompt =
     `${compactContext}${learnedBlock}\n\n` +
-    `TASK: Based on ALL checklist questions filled by the requester above (${prelimAnswered} Preliminary Discovery answers + ${detailedAnswered} Detailed Security Control answers across ${payload.activeModules.length} unlocked sections), write an efficient, comprehensive Security Architecture Review (SAR) Summary for Project / Request Name: ${projectLabel}.\n` +
-    `MANDATORY REQUIREMENT: Explicitly include and tag the Project / Request Name ("${resolvedProjectName}") in both "executiveSummary" and "changeScopeAndArchitecture", and clearly explain what this SAR review is about, its full scope, and all major security control points derived from the requester's filled checklist answers.\n` +
+    `TASK: Based on ALL checklist questions filled by the requester above (${prelimAnswered} Preliminary Discovery answers + ${detailedAnswered} Detailed Security Checklist answers across ${payload.activeModules.length} unlocked sections), write an efficient, comprehensive Security Architecture Review (SAR) Summary for Project / Request Name: ${projectLabel}.\n` +
+    `MANDATORY REQUIREMENT: Explicitly include and tag the Project / Request Name ("${resolvedProjectName}") in both "executiveSummary" and "changeScopeAndArchitecture", and clearly explain what this SAR review is about, its full scope, and all major security checklist areas derived from the requester's filled checklist answers.\n` +
     `Write every sentence in clear plain English for business and security leadership — reference the actual Project / Request Name ("${resolvedProjectName}"), connected systems, hosting platforms, and security controls recorded. Do NOT output internal question codes, archetype IDs, or genome hashes.\n\n` +
     `Return ONLY a valid JSON object (no prose, no markdown fences) matching this exact schema:\n` +
     `{\n` +

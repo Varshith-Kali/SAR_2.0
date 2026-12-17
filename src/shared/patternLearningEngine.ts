@@ -1344,7 +1344,7 @@ export const globalPatternLearningStore = new SarPatternLearningStore();
 function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): void {
   // Build 18 realistic, cryptographically sealed SUBMITTED SARs spanning all enterprise archetypes
   const baseSample0 = createPopulatedSampleSARSession(undefined, 'RITM0094821', 0);
-  const baseSample1 = createPopulatedSampleSARSession(undefined, 'CHG0081940', 1);
+  const baseSample1 = createPopulatedSampleSARSession(undefined, 'RITM7884499', 1);
 
   const syntheticConfigs: Array<{
     displayId: string;
@@ -1354,21 +1354,21 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
     answerOverrides: Record<string, unknown>;
   }> = [
     {
-      displayId: 'SAR-2026-0012',
+      displayId: 'RITM2020012',
       revisionNo: 1,
       businessUnit: 'Retail & Digital Banking',
       base: baseSample0,
       answerOverrides: {},
     },
     {
-      displayId: 'SAR-2026-0019',
+      displayId: 'RITM2020019',
       revisionNo: 2,
       businessUnit: 'Cards & Merchant Acquiring',
       base: baseSample1,
       answerOverrides: {},
     },
     {
-      displayId: 'SAR-2026-0024',
+      displayId: 'RITM2020024',
       revisionNo: 1,
       businessUnit: 'Corporate & Treasury Banking',
       base: baseSample0,
@@ -1379,7 +1379,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0031',
+      displayId: 'RITM2020031',
       revisionNo: 1,
       businessUnit: 'Wealth & Private Banking',
       base: baseSample0,
@@ -1391,7 +1391,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0038',
+      displayId: 'RITM2020038',
       revisionNo: 1,
       businessUnit: 'Cards & Merchant Acquiring',
       base: baseSample1,
@@ -1402,7 +1402,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0045',
+      displayId: 'RITM2020045',
       revisionNo: 1,
       businessUnit: 'Enterprise Data & AI Platform',
       base: baseSample0,
@@ -1415,7 +1415,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0052',
+      displayId: 'RITM2020052',
       revisionNo: 1,
       businessUnit: 'Retail & Digital Banking',
       base: baseSample0,
@@ -1426,7 +1426,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0061',
+      displayId: 'RITM2020061',
       revisionNo: 1,
       businessUnit: 'Operations & Shared Services',
       base: baseSample1,
@@ -1438,7 +1438,7 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0068',
+      displayId: 'RITM2020068',
       revisionNo: 1,
       businessUnit: 'Human Resources & Corporate IT',
       base: baseSample1,
@@ -1450,21 +1450,21 @@ function bootstrapHistoricalSubmittedCorpus(store: SarPatternLearningStore): voi
       },
     },
     {
-      displayId: 'SAR-2026-0074',
+      displayId: 'RITM2020074',
       revisionNo: 1,
       businessUnit: 'Retail & Digital Banking',
       base: baseSample0,
       answerOverrides: {},
     },
     {
-      displayId: 'SAR-2026-0081',
+      displayId: 'RITM2020081',
       revisionNo: 1,
       businessUnit: 'Cards & Merchant Acquiring',
       base: baseSample1,
       answerOverrides: {},
     },
     {
-      displayId: 'SAR-2026-0089',
+      displayId: 'RITM2020089',
       revisionNo: 1,
       businessUnit: 'Corporate & Treasury Banking',
       base: baseSample0,
@@ -1541,7 +1541,7 @@ export function runPatternEngineBacktestSuite(): PatternBacktestResult {
 
   const submittedSar: SARRecord = {
     ...draftSar,
-    displayId: 'SAR-2026-9901',
+    displayId: 'RITM2029901',
     status: 'submitted',
     submittedAt: new Date().toISOString(),
     submissionSha256: 'sha256-verified-9901',
@@ -1606,7 +1606,7 @@ export function runPatternEngineBacktestSuite(): PatternBacktestResult {
   // Gate 4: Predictive Control Inference & Deviation Anomaly Detection
   const deviantSar: SARRecord = {
     ...submittedSar,
-    displayId: 'SAR-2026-DEVIANT',
+    displayId: 'RITM2999998',
     answers: {
       ...submittedSar.answers,
       M4_Q1: {
@@ -1645,7 +1645,7 @@ export function runPatternEngineBacktestSuite(): PatternBacktestResult {
       // 10% of users submitting locked SARs simultaneously
       const userSub: SARRecord = {
         ...submittedSar,
-        displayId: `SAR-LOAD-${u}`,
+        displayId: `RITM${3000000 + u}`,
         revisionNo: 1,
         status: 'submitted',
         submissionSha256: `sha-load-${u}`,

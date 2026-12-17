@@ -1,3 +1,4 @@
+import { requestNumber, normalizeRequestIdentity } from './requestIdentity';
 import { DEFAULT_DEFINITION_VERSION, USER_PERSONAS } from './definitions';
 import { evaluateSAR, redactSensitivePatterns } from './rulesEngine';
 import {
@@ -89,8 +90,7 @@ export function getServiceNowTicketFromUrl(): string {
       params.get('chg') ||
       params.get('inc') ||
       '';
-    const cleaned = raw.trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
-    return cleaned.slice(0, 20);
+    return raw.trim() ? requestNumber(raw) : '';
   } catch {
     return '';
   }
@@ -249,7 +249,7 @@ const SAMPLE_SCENARIO_VARIANTS: SampleScenarioVariant[] = [
   },
   {
     displaySuffix: '0204',
-    ticketNo: 'CHG0081940',
+    ticketNo: 'RITM7884499',
     projectName: 'CardVault PCI-DSS v4.0 Tokenization & Partner SFTP Recon Engine',
     businessUnit: 'Cards & Merchant Acquiring',
     targetGoLiveDate: '2026-11-30',
@@ -462,14 +462,9 @@ export function createPopulatedSampleSARSession(
   const now = new Date().toISOString();
   const normalizedIdx = Math.abs(variantIndex) % SAMPLE_SCENARIO_VARIANTS.length;
   const variant = SAMPLE_SCENARIO_VARIANTS[normalizedIdx];
-  const resolvedTicket =
-    snowTicket !== undefined && snowTicket.trim() !== ''
-      ? sanitizeString(snowTicket, 20)
-      : getServiceNowTicketFromUrl() || variant.ticketNo;
+  const resolvedTicket = requestNumber(snowTicket || getServiceNowTicketFromUrl() || variant.ticketNo);
   const isVarshith = persona.id === 'usr-req-varshith';
-  const defaultDisplayId = isVarshith
-    ? `SAR-2026-${variant.displaySuffix}`
-    : `SAR-2026-${Number(variant.displaySuffix) + 1}`;
+
   const alternateTechSpoc = isVarshith ? 'Prathamesh' : 'Varshith';
 
   const answers: Record<string, AnswerEntry> = {};
@@ -716,7 +711,7 @@ export function createPopulatedSampleSARSession(
 
   const populatedSar: SARRecord = {
     id: `sar-session-${persona.id}`,
-    displayId: resolvedTicket ? `SAR-${resolvedTicket}` : defaultDisplayId,
+    displayId: resolvedTicket,
     status: 'draft',
     ownerId: persona.id,
     ownerName: persona.name,
@@ -728,7 +723,7 @@ export function createPopulatedSampleSARSession(
     sectionRevisions: { basics: 1, preliminary: 1 },
     createdAt: now,
     updatedAt: now,
-    lastActiveScreen: 'basics',
+    lastActiveScreen: 'preliminary',
     lastActiveStage: 1,
     lastActiveModule: 'M1',
     basics: {
@@ -766,15 +761,14 @@ export function createBlankSARSession(
   snowTicket?: string
 ): SARRecord {
   const now = new Date().toISOString();
-  const resolvedTicket =
-    snowTicket !== undefined ? sanitizeString(snowTicket, 20) : getServiceNowTicketFromUrl();
+  const resolvedTicket = requestNumber(snowTicket || getServiceNowTicketFromUrl());
   const isVarshith = persona.id === 'usr-req-varshith';
-  const defaultDisplayId = isVarshith ? 'SAR-2026-0101' : 'SAR-2026-0102';
+
   const alternateTechSpoc = isVarshith ? 'Prathamesh' : 'Varshith';
 
   const blankSar: SARRecord = {
     id: `sar-session-${persona.id}`,
-    displayId: resolvedTicket ? `SAR-${resolvedTicket}` : defaultDisplayId,
+    displayId: resolvedTicket,
     status: 'draft',
     ownerId: persona.id,
     ownerName: persona.name,
@@ -939,14 +933,13 @@ export function loadBrowserSessionForRequester(
           sanitized.ownerEmail = '';
           if (snowTicket && !sanitized.basics.ticketNo) {
             sanitized.basics.ticketNo = sanitizeString(snowTicket, 20);
-          } else if (!sanitized.basics.ticketNo && sanitized.basics.projectName?.trim()) {
-            sanitized.basics.ticketNo = 'RITM0094821';
           }
           if (sanitized.answers) {
             const validIds = new Set(DEFAULT_DEFINITION_VERSION.questions.map((q) => q.id));
             for (const ansKey of Object.keys(sanitized.answers)) {
               if (
                 !validIds.has(ansKey) &&
+                !['P13_APP_FLOWS', 'P5_APP_HOSTING', 'SECURITY_PATTERN_MODE'].includes(ansKey) &&
                 !ansKey.endsWith('_FOLLOWUPS') &&
                 !ansKey.endsWith('_THREADS')
               ) {
@@ -963,22 +956,18 @@ export function loadBrowserSessionForRequester(
             sanitized.manualCategories,
             DEFAULT_DEFINITION_VERSION
           );
-          return sanitized;
+          return normalizeRequestIdentity(sanitized);
         }
       }
       window.sessionStorage.removeItem(key);
     }
   } catch {
-    // Fallback to populated sample session if browser storage is unavailable
+    // New sessions start with an empty request. Examples are explicitly loaded.
   }
 
-  const populated = createPopulatedSampleSARSession(
-    persona,
-    snowTicket,
-    persona.id === 'usr-req-varshith' ? 0 : 1
-  );
-  saveBrowserSessionForRequester(persona, populated);
-  return populated;
+  const fresh = createBlankSARSession(persona, snowTicket);
+  saveBrowserSessionForRequester(persona, fresh);
+  return fresh;
 }
 
 export function saveBrowserSessionForRequester(persona: UserPersona, sar: SARRecord): void {
@@ -1038,6 +1027,29 @@ export function fillRandomSampleSessionForRequester(
     purgeLegacyPersistentStorage();
   }
   const populated = createPopulatedSampleSARSession(persona, undefined, variantSeed);
+  // Explicit demo fixture values, never defaults applied to real requests.
+  const now = new Date().toISOString();
+  const fixtures: Record<string, unknown> = {
+    SECURITY_PATTERN_MODE: 'parallel-v1', PX_TRANSPORT: ['https_tls', 'sftp'],
+    PX_DEVICE: ['corporate'], PX_LOCATION: ['office', 'dc'],
+    PX_ASSETS: ['application', 'database', 'keys', 'monitoring'],
+    PX_CLOUD_ASSETS: ['bucket', 'kubernetes'],
+  };
+  for (const [id, value] of Object.entries(fixtures)) populated.answers[id] = {
+    questionId: id, value, state: 'active', updatedBy: persona.name, updatedAt: now,
+    history: [{ value, updatedBy: persona.name, updatedAt: now }],
+  };
+  for (let pass = 0; pass < 4; pass++) {
+    const evaluation = evaluateSAR(populated.answers, populated.tables, populated.manualCategories);
+    for (const id of evaluation.missingRequiredQuestionIds) {
+      const q = DEFAULT_DEFINITION_VERSION.questions.find(q => q.id === id);
+      if (!q || q.stage !== undefined || populated.answers[id]?.value) continue;
+      const value = q.options?.length ? q.answerType === 'multi_select' ? [q.options[0].id] : q.options[0].id
+        : q.answerType === 'long_text' || q.answerType === 'short_text' ? 'Example implementation: control owned by the platform security team; supporting evidence provided in the sample package.' : 'yes';
+      populated.answers[id] = { questionId: id, value, state: 'active', updatedBy: persona.name, updatedAt: now, history: [{ value, updatedBy: persona.name, updatedAt: now }] };
+    }
+  }
+  populated.evaluation = evaluateSAR(populated.answers, populated.tables, populated.manualCategories);
   saveBrowserSessionForRequester(persona, populated);
   return populated;
 }

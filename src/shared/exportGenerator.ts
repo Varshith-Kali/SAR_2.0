@@ -1,5 +1,8 @@
+import { normalizeRequestIdentity } from './requestIdentity';
 import { CMDB_APPLICATIONS, DEFAULT_DEFINITION_VERSION } from './definitions';
-import { redactSensitivePatterns } from './rulesEngine';
+import { evaluateSAR, redactSensitivePatterns } from './rulesEngine';
+import { PATTERN_FRAMES, patternSelectionRows, patternOptionLabel } from './securityPatterns';
+import { buildScopeTraceability } from './scopeTraceability';
 import { DefinitionVersion, QuestionDefinition, SARRecord } from './types';
 import {
   THREAD_DIMENSIONS,
@@ -56,7 +59,7 @@ export function formatAnswerForDisplay(q: QuestionDefinition, rawVal: unknown): 
   if (rawVal === 'not_sure') return "I don't know yet (Open Item)";
   if (rawVal === 'not_applicable') return 'Not applicable';
   if (rawVal === 'no_exception_compensating') {
-    return 'No — Exception / Alternative Compensating Control';
+    return 'No — Exception / Alternative Security Measure';
   }
   const vals = Array.isArray(rawVal) ? rawVal.map(String) : [String(rawVal)];
   if (q.options && q.options.length > 0) {
@@ -285,7 +288,8 @@ export function buildTwoSheetWorkbookData(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
 ): TwoSheetWorkbookPreviewData {
-  const evalRes = sar.evaluation;
+  sar = normalizeRequestIdentity(sar);
+  const evalRes = evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition);
   const dateGenerated = new Date().toISOString().slice(0, 10);
 
   const connectedApps = sar.basics.connectedAppIds
@@ -295,7 +299,7 @@ export function buildTwoSheetWorkbookData(
   const primaryApp = (sar.basics.projectName || '').trim();
 
   const rawMetadataRows: { field: string; value: string; category: string }[] = [
-    { category: 'Record Identity', field: 'SAR Tracking ID', value: sar.displayId },
+    { category: 'Record Identity', field: 'Request ID', value: sar.displayId },
     {
       category: 'Record Identity',
       field: 'ServiceNow Ticket Reference',
@@ -539,7 +543,9 @@ type CellStyleId =
   | 'Body'
   | 'BodyAlt'
   | 'CodeCell'
-  | 'AnswerCell';
+  | 'AnswerCell'
+  | 'PatternSelected'
+  | 'PatternUnselected';
 
 interface XmlCellSpec {
   value: unknown;
@@ -590,7 +596,33 @@ export function generateExcelWorkbookXML(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
 ): string {
+  sar = normalizeRequestIdentity(sar);
   const data = buildTwoSheetWorkbookData(sar, definition);
+  const freshSar = { ...sar, evaluation: evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition) };
+  const patternColumns = patternSelectionRows(freshSar, definition).filter(row => row.core);
+  const matrixWidth = Math.max(1, patternColumns.length);
+  const matrixRows = [
+    makeStyledXmlRow([{ value: `SECURITY PATTERN · ${sar.basics.projectName || sar.displayId}`, styleId: 'TitleBanner', mergeAcross: matrixWidth - 1 }], 34),
+    makeStyledXmlRow([{ value: sar.basics.businessRequirement, styleId: 'Body', mergeAcross: matrixWidth - 1 }], 60),
+    makeStyledXmlRow([{ value: 'Highlighted cells are requester selections. Blank / unselected cells are not claims of absence or compliance.', styleId: 'SubHeader', mergeAcross: matrixWidth - 1 }], 28),
+    makeStyledXmlRow(PATTERN_FRAMES.flatMap(frame => { const count = patternColumns.filter(c => c.dimension === frame.dimension).length; return count ? [{ value: frame.dimension, styleId: 'SectionBanner' as CellStyleId, mergeAcross: count - 1 }] : []; }), 26),
+    makeStyledXmlRow(patternColumns.map(c => ({ value: c.axis, styleId: 'Header' })), 34),
+  ];
+  const maxOptions = Math.max(0, ...patternColumns.map(c => c.question.options?.length || 0));
+  for (let row = 0; row < maxOptions; row++) matrixRows.push(makeStyledXmlRow(patternColumns.map(column => {
+    const opt = column.question.options?.[row];
+    return { value: opt ? `${column.selected.includes(opt.id) ? '✓ ' : ''}${patternOptionLabel(column.question, opt)}` : '', styleId: opt && column.selected.includes(opt.id) ? 'PatternSelected' : 'PatternUnselected' };
+  }), 40));
+  const trace = buildScopeTraceability(freshSar, definition);
+  const traceRows = [
+    makeStyledXmlRow([{ value: `PATTERN → CHECKLIST TRACEABILITY · ${sar.displayId}`, styleId: 'TitleBanner', mergeAcross: 5 }], 32),
+    makeStyledXmlRow(['Security area', 'Checklist item', 'Requirement', 'Pattern / routing reasons', 'Requester response', 'Evidence / open note'].map(value => ({ value, styleId: 'Header' })), 28),
+    ...trace.map(row => makeStyledXmlRow([
+      { value: row.module, styleId: 'CodeCell' }, { value: `${row.code} · ${row.control}`, styleId: 'Body' },
+      { value: row.requirement, styleId: 'SubHeader' }, { value: row.reasons.join('\n'), styleId: 'Body' },
+      { value: row.response, styleId: 'AnswerCell' }, { value: row.evidence, styleId: 'Body' },
+    ])),
+  ];
 
   // ==========================================================================
   // SHEET 1: Preliminary Checklist (Clean 4-Column Layout Merged to 5-Grid)
@@ -599,7 +631,7 @@ export function generateExcelWorkbookXML(
     makeStyledXmlRow(
       [
         {
-          value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 1: PRELIMINARY DISCOVERY · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
+          value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 2: DISCOVERY ROUTING · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
           styleId: 'TitleBanner',
           mergeAcross: 4,
         },
@@ -609,7 +641,7 @@ export function generateExcelWorkbookXML(
     makeStyledXmlRow(
       [
         {
-          value: 'SECTION 1A: PROJECT & REQUEST BASICS',
+          value: 'REQUEST CONTEXT',
           styleId: 'SectionBanner',
           mergeAcross: 4,
         },
@@ -717,7 +749,7 @@ export function generateExcelWorkbookXML(
     makeStyledXmlRow(
       [
         {
-          value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 2: SECURITY QUESTIONNAIRE · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
+          value: `ISG SECURITY ARCHITECTURE CHECKLIST — SHEET 3: SECURITY CHECKLIST · ${sar.displayId} · Date Generated: ${data.dateGenerated}`,
           styleId: 'TitleBanner',
           mergeAcross: 4,
         },
@@ -727,7 +759,7 @@ export function generateExcelWorkbookXML(
     makeStyledXmlRow(
       [
         {
-          value: `SECTION 2A: DETAILED SECURITY CHECKLIST RESPONSES (${data.securityQuestionnaireRows.length} ANSWERED CONTROLS)`,
+          value: `SECTION 2A: DETAILED SECURITY CHECKLIST RESPONSES (${data.securityQuestionnaireRows.length} ANSWERED CHECKLIST ITEMS)`,
           styleId: 'SectionBanner',
           mergeAcross: 4,
         },
@@ -738,7 +770,7 @@ export function generateExcelWorkbookXML(
       [
         { value: 'Security Domain', styleId: 'Header' },
         { value: 'Question ID', styleId: 'Header' },
-        { value: 'Security Control Question', styleId: 'Header' },
+        { value: 'Security Checklist Question', styleId: 'Header' },
         { value: 'Requester Response', styleId: 'Header', mergeAcross: 1 },
       ],
       26
@@ -845,19 +877,21 @@ export function generateExcelWorkbookXML(
  xmlns:x="urn:schemas-microsoft-com:office:excel"
  xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
  <Styles>
+  <Style ss:ID="PatternSelected"><Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#6D0E16"/><Interior ss:Color="#F5E7BF" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D3A761"/></Borders></Style>
+  <Style ss:ID="PatternUnselected"><Font ss:FontName="Calibri" ss:Size="10" ss:Color="#786B62"/><Interior ss:Color="#FAF8F5" ss:Pattern="Solid"/><Alignment ss:Vertical="Center" ss:WrapText="1"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#E8E0D8"/></Borders></Style>
   <Style ss:ID="TitleBanner">
    <Font ss:FontName="Calibri" ss:Size="12" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#0F172A" ss:Pattern="Solid"/>
+   <Interior ss:Color="#6D0E16" ss:Pattern="Solid"/>
    <Alignment ss:Vertical="Center" ss:Horizontal="Left"/>
   </Style>
   <Style ss:ID="SectionBanner">
    <Font ss:FontName="Calibri" ss:Size="10.5" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#1E293B" ss:Pattern="Solid"/>
+   <Interior ss:Color="#5D1114" ss:Pattern="Solid"/>
    <Alignment ss:Vertical="Center" ss:Horizontal="Left"/>
   </Style>
   <Style ss:ID="Header">
    <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#FFFFFF"/>
-   <Interior ss:Color="#334155" ss:Pattern="Solid"/>
+   <Interior ss:Color="#6D0E16" ss:Pattern="Solid"/>
    <Alignment ss:Vertical="Center" ss:WrapText="1"/>
    <Borders>
     <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="2" ss:Color="#0F172A"/>
@@ -911,8 +945,8 @@ export function generateExcelWorkbookXML(
    </Borders>
   </Style>
   <Style ss:ID="AnswerCell">
-   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#065F46"/>
-   <Interior ss:Color="#ECFDF5" ss:Pattern="Solid"/>
+   <Font ss:FontName="Calibri" ss:Size="10" ss:Bold="1" ss:Color="#6D0E16"/>
+   <Interior ss:Color="#FAF2E5" ss:Pattern="Solid"/>
    <Alignment ss:Vertical="Top" ss:WrapText="1"/>
    <Borders>
     <Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#A7F3D0"/>
@@ -922,7 +956,11 @@ export function generateExcelWorkbookXML(
    </Borders>
   </Style>
  </Styles>
- <Worksheet ss:Name="1_Preliminary_Checklist">
+ <Worksheet ss:Name="1_Security_Pattern">
+  <Table>${patternColumns.map(() => '<Column ss:Width="180"/>').join('')}${matrixRows.join('\n')}</Table>
+  <WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/></PageSetup><FreezePanes/><FrozenNoSplit/><SplitHorizontal>5</SplitHorizontal><TopRowBottomPane>5</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions>
+ </Worksheet>
+ <Worksheet ss:Name="2_Discovery_Routing">
   <Table>
    <Column ss:Width="210"/>
    <Column ss:Width="85"/>
@@ -935,7 +973,7 @@ export function generateExcelWorkbookXML(
    <PageSetup><Layout x:Orientation="Landscape"/></PageSetup>
   </WorksheetOptions>
  </Worksheet>
- <Worksheet ss:Name="2_Security_Checklist">
+ <Worksheet ss:Name="3_Security_Checklist">
   <Table>
    <Column ss:Width="210"/>
    <Column ss:Width="85"/>
@@ -948,6 +986,7 @@ export function generateExcelWorkbookXML(
    <PageSetup><Layout x:Orientation="Landscape"/></PageSetup>
   </WorksheetOptions>
  </Worksheet>
+ <Worksheet ss:Name="4_Pattern_Checklist_Map"><Table><Column ss:Width="90"/><Column ss:Width="320"/><Column ss:Width="100"/><Column ss:Width="370"/><Column ss:Width="300"/><Column ss:Width="260"/>${traceRows.join('\n')}</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><PageSetup><Layout x:Orientation="Landscape"/></PageSetup><FreezePanes/><FrozenNoSplit/><SplitHorizontal>2</SplitHorizontal><TopRowBottomPane>2</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet>
 </Workbook>`;
 }
 
@@ -955,6 +994,7 @@ export function generatePrintableReportHTML(
   sar: SARRecord,
   definition: DefinitionVersion = DEFAULT_DEFINITION_VERSION
 ): string {
+  sar = normalizeRequestIdentity(sar);
   const data = buildTwoSheetWorkbookData(sar, definition);
   const connectedApps = sar.basics.connectedAppIds
     .map((id) => CMDB_APP_BY_ID.get(id) || id)
@@ -1046,6 +1086,10 @@ export function generatePrintableReportHTML(
   </div>
 
   <h2>1. Business Requirement &amp; Purpose</h2>
+  <section style="margin:18px 0;border:1px solid #D3A761;padding:16px;border-radius:8px;">
+    <h2 style="margin-top:0;color:#6D0E16;">Selected Security Pattern · WHO → HOW → WHERE → WHAT</h2>
+    <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;">${PATTERN_FRAMES.map(frame => `<div><h3 style="color:#6D0E16;">${frame.dimension}</h3>${patternSelectionRows({ ...sar, evaluation: evaluateSAR(sar.answers, sar.tables, sar.manualCategories, definition) }, definition).filter(row => row.dimension === frame.dimension && row.values.length).map(row => `<p><strong>${escapeHtml(row.axis)}</strong><br/>${escapeHtml(row.values.join(' · '))}</p>`).join('')}</div>`).join('')}</div>
+  </section>
   <p><strong>Business Requirement:</strong> ${escapeHtml(sar.basics.businessRequirement)}</p>
   ${
     sar.aiSummary
@@ -1068,7 +1112,7 @@ export function generatePrintableReportHTML(
   )}</p>
   ${
     sar.aiSummary.stageHighlights.length > 0
-      ? `<p><strong>3. Checklist Scope &amp; Major Security Control Points Covered:</strong></p>
+      ? `<p><strong>3. Checklist Scope &amp; Major Security Checklist Areas Covered:</strong></p>
   <ul>${sar.aiSummary.stageHighlights
     .map(
       (item) =>
@@ -1109,10 +1153,10 @@ export function generatePrintableReportHTML(
     </tbody>
   </table>
 
-  <h2>3. Sheet 2 — Detailed Security Checklist (${data.securityQuestionnaireRows.length} Answered Controls)</h2>
+  <h2>3. Sheet 2 — Detailed Security Checklist (${data.securityQuestionnaireRows.length} Answered Checklist Items)</h2>
   <table>
     <thead>
-      <tr><th style="width: 190px;">Security Domain</th><th style="width: 75px;">Question ID</th><th>Security Control Question</th><th style="width: 320px;">Requester Response</th></tr>
+      <tr><th style="width: 190px;">Security Domain</th><th style="width: 75px;">Question ID</th><th>Security Checklist Question</th><th style="width: 320px;">Requester Response</th></tr>
     </thead>
     <tbody>
       ${data.securityQuestionnaireRows

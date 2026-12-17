@@ -24,6 +24,7 @@ import {
 import { CMDB_APPLICATIONS } from '../shared/definitions';
 import { CyberKickerTrace } from './CyberScrollTrace';
 import { RepeaterTableEditors } from './RepeaterTableEditors';
+import { ArchitectureContextEditor } from './ArchitectureContextEditor';
 
 function getThreadShortLabel(dimKey: string, optionId?: string): string {
   if (!optionId) return 'Default';
@@ -34,7 +35,7 @@ function getThreadShortLabel(dimKey: string, optionId?: string): string {
 
 function getCrispWhyText(rawText?: string, fallbackText?: string): string {
   const source = (rawText || fallbackText || '').trim();
-  if (!source) return 'Verifies that this security control is in place before production release.';
+  if (!source) return 'Verifies that this checklist requirement is in place before production release.';
   const firstSentence = source.split(/(?<=[.!?])\s+/)[0] || source;
   return firstSentence.length > 150 ? `${firstSentence.slice(0, 147)}...` : firstSentence;
 }
@@ -109,12 +110,19 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
   definition,
   activeModule,
   onSelectModule,
-  onAnswerQuestion,
+  onAnswerQuestion: persistAnswer,
   onUpdateTables,
   onBackToPreliminary,
   onProceedToReview,
 }) => {
   const [hoveredWhyId, setHoveredWhyId] = useState<string | null>(null);
+  const [showOptional, setShowOptional] = useState(false);
+  const [focusedQuestionId, setFocusedQuestionId] = useState<string | null>(null);
+  const onAnswerQuestion: DetailedModulesViewProps['onAnswerQuestion'] = (id, value, extra) => {
+    if (sar.status === 'submitted') return;
+    if (definition.questions.some(q => q.id === id)) setFocusedQuestionId(id);
+    persistAnswer(id, value, extra);
+  };
 
   const evaluation = sar.evaluation;
   const visibleSet = useMemo(
@@ -171,18 +179,25 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
     [currentModule, questionsByModuleMap]
   );
 
+  const requiredIds = new Set(evaluation?.requiredQuestionIds || []);
+  const reviewQuestions = currentModuleQuestions.filter(q => showOptional || requiredIds.has(q.id));
+  const focusedQuestion = reviewQuestions.find(q => q.id === focusedQuestionId)
+    || reviewQuestions.find(q => !isQuestionAnswered(sar.answers[q.id])) || reviewQuestions[0];
+  const focusIndex = reviewQuestions.findIndex(q => q.id === focusedQuestion?.id);
+  useEffect(() => { setFocusedQuestionId(null); }, [currentModule?.code]);
+
   const overallStats = useMemo(() => {
     let total = 0;
     let answered = 0;
     activeModules.forEach((m) => {
-      const qs = questionsByModuleMap[m.code] || [];
+      const qs = (questionsByModuleMap[m.code] || []).filter(q => showOptional || requiredIds.has(q.id));
       total += qs.length;
       qs.forEach((q) => {
         if (isQuestionAnswered(sar.answers[q.id])) answered += 1;
       });
     });
     return { total, answered };
-  }, [activeModules, questionsByModuleMap, sar.answers]);
+  }, [activeModules, questionsByModuleMap, sar.answers, showOptional, evaluation?.requiredQuestionIds]);
 
   const { activeUserTypes, matrix: threadMatrix } = useMemo(
     () => resolveActiveUserThreads(sar.answers),
@@ -245,6 +260,13 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
     const ans = sar.answers[q.id];
     const currentVal = ans?.value;
 
+    if (['long_text', 'short_text', 'number', 'date', 'ip_cidr', 'port_range', 'url_fqdn', 'email'].includes(q.answerType)) {
+      return <div className="mt-4">
+        {q.answerType === 'long_text' ? <textarea maxLength={4000} className="w-full min-h-28 p-3 rounded-xl border border-zinc-300 bg-[var(--bg-surface)] text-sm" aria-label={q.text} value={typeof currentVal === 'string' ? currentVal : ''} disabled={sar.status === 'submitted'} onChange={e => onAnswerQuestion(q.id, e.target.value)} placeholder="Describe the implementation, owner, and evidence reference briefly." />
+          : <input maxLength={4000} className="w-full p-3 rounded-xl border border-zinc-300 bg-[var(--bg-surface)] text-sm" aria-label={q.text} type={q.answerType === 'number' ? 'number' : q.answerType === 'date' ? 'date' : q.answerType === 'email' ? 'email' : 'text'} value={typeof currentVal === 'string' || typeof currentVal === 'number' ? currentVal : ''} disabled={sar.status === 'submitted'} onChange={e => onAnswerQuestion(q.id, e.target.value)} />}
+      </div>;
+    }
+
     // 1. Single Select / Yes-No with explicit options (Option labels only, no sub-points)
     if (
       (q.answerType === 'single_select' ||
@@ -261,6 +283,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => onAnswerQuestion(q.id, opt.id)}
                 className={`sar-glass-option px-3.5 py-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
                   isSelected
@@ -317,6 +340,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
               <button
                 key={opt.id}
                 type="button"
+                aria-pressed={isSelected}
                 onClick={() => toggleOption(opt.id, opt.exclusive)}
                 className={`sar-glass-option px-3.5 py-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
                   isSelected
@@ -356,6 +380,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
       (typeof currentVal === 'string' &&
         currentVal.length > 0 &&
         currentVal !== 'no' &&
+        currentVal !== 'not_sure' &&
         currentVal !== 'not_applicable');
     const isNoSelected = currentVal === 'no' || currentVal === false;
 
@@ -372,10 +397,13 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
             label: chainCfg.noLabel,
             selected: isNoSelected,
           },
+          ...(q.allowNotSure ? [{ key: 'not_sure', label: 'Not sure yet', selected: currentVal === 'not_sure' }] : []),
+          ...(q.allowNotApplicable ? [{ key: 'not_applicable', label: 'Not applicable', selected: currentVal === 'not_applicable' }] : []),
         ].map((opt) => (
           <button
             key={opt.key}
             type="button"
+            aria-pressed={opt.selected}
             onClick={() => onAnswerQuestion(q.id, opt.key)}
             className={`sar-glass-option px-3.5 py-3 rounded-xl border text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
               opt.selected
@@ -462,7 +490,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
 
             <div className="grid grid-cols-1 gap-2.5">
               {followUpsToShow.map((subQ, subIdx) => {
-                const chosen = followUpMap[subQ.id] || (isNegative ? 'no' : 'yes');
+                const chosen = followUpMap[subQ.id];
                 return (
                   <div
                     key={subQ.id}
@@ -507,14 +535,14 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                 <span>SIDE-BY-SIDE USER × PLATFORM THREADS ({count})</span>
               </div>
               <p className="text-xs text-zinc-600 dark:text-zinc-400 mt-0.5">
-                Confirm whether this security control is enabled for each user type below:
+                Confirm whether this checklist requirement is enabled for each user type below:
               </p>
             </div>
 
             <div className={`grid gap-3.5 ${threadGridClass}`}>
               {activeUserTypes.map((uMeta, tIdx) => {
                 const row = threadMatrix[uMeta.userTypeId] || uMeta.defaultValues;
-                const chosen = threadConfirmMap[uMeta.userTypeId] || 'yes';
+                const chosen = threadConfirmMap[uMeta.userTypeId];
                 const platformShort = getThreadShortLabel('platform', row.platform);
 
                 return (
@@ -536,7 +564,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                       </div>
 
                       <div className="mt-2.5 text-xs font-semibold text-zinc-800 dark:text-zinc-200 leading-snug">
-                        Is this control enabled for {uMeta.shortLabel} ({platformShort})?
+                        Is this checklist requirement enabled for {uMeta.shortLabel} ({platformShort})?
                       </div>
                     </div>
 
@@ -582,8 +610,8 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
 
   const currentModuleAnsweredCount = useMemo(
     () =>
-      currentModuleQuestions.filter((q) => isQuestionAnswered(sar.answers[q.id])).length,
-    [currentModuleQuestions, sar.answers]
+      reviewQuestions.filter((q) => isQuestionAnswered(sar.answers[q.id])).length,
+    [reviewQuestions, sar.answers]
   );
 
   const isExpandedForSideBySide = activeUserTypes.length >= 2;
@@ -595,24 +623,24 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
       : 'max-w-5xl';
 
   return (
-    <div className={`${containerWidthClass} mx-auto px-4 sm:px-6 xl:pl-14 py-6 transition-all`}>
+    <div className={`review-screen detailed-screen ${containerWidthClass} mx-auto px-4 sm:px-6 xl:pl-14 py-6 transition-all`}>
       {/* Phase 3 Header */}
       <div
         id="sec-mod-origin"
-        className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4"
+        className="review-screen-header mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-200 dark:border-zinc-800 pb-4"
       >
         <div>
           <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-widest text-zinc-500 dark:text-zinc-400 mb-1">
             <CyberKickerTrace />
-            <span>PHASE 3 OF 5</span>
+            <span>STEP 2 OF 4</span>
             <span>•</span>
             <span>DETAILED CHECKLIST</span>
           </div>
           <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-zinc-900 dark:text-white">
-            Security Checklist ({activeModules.length} Sections)
+            Your tailored security review
           </h1>
           <p className="text-xs sm:text-sm text-zinc-600 dark:text-zinc-400 mt-0.5">
-            Answer the simple Yes/No questions below for each section unlocked by your Preliminary Discovery.
+            Focus on the required checklist items for your scope. Add optional checklist items when you need more detail.
           </p>
         </div>
 
@@ -657,7 +685,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
             ))
           ) : (
             <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
-              Standalone (No external connected apps declared in Basics)
+              Integration scope is captured in discovery
             </span>
           )}
         </div>
@@ -682,7 +710,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
 
           <div className="flex lg:flex-col gap-2 overflow-x-auto lg:overflow-x-visible pb-2 lg:pb-0">
             {activeModules.map((mod) => {
-              const qs = questionsByModuleMap[mod.code] || [];
+              const qs = (questionsByModuleMap[mod.code] || []).filter(q => showOptional || requiredIds.has(q.id));
               const answered = qs.filter((q) => isQuestionAnswered(sar.answers[q.id])).length;
               const isSelected = currentModule?.code === mod.code;
               const isDone = qs.length > 0 && answered === qs.length;
@@ -690,6 +718,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
               return (
                 <button
                   key={mod.code}
+                  data-active={isSelected}
                   type="button"
                   onClick={() => onSelectModule(mod.code)}
                   className={`shrink-0 lg:w-full text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer ${
@@ -769,7 +798,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                   </h2>
                 </div>
                 <span className="text-xs font-mono font-semibold text-zinc-600 dark:text-zinc-400 tabular-nums">
-                  {currentModuleAnsweredCount}/{currentModuleQuestions.length}
+                  {currentModuleAnsweredCount}/{reviewQuestions.length}
                 </span>
               </div>
 
@@ -783,7 +812,14 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
 
           {/* Questions in Current Module */}
           <div className="space-y-4">
-            {currentModuleQuestions.map((q, idx) => {
+            <div className="flex flex-wrap gap-3 items-center justify-between text-xs text-[var(--text-muted)]">
+              <span>{reviewQuestions.length} {showOptional ? 'applicable' : 'required'} checklist items · {currentModuleQuestions.length - currentModuleQuestions.filter(q => requiredIds.has(q.id)).length} optional</span>
+              <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={showOptional} onChange={e => { setShowOptional(e.target.checked); setFocusedQuestionId(null); }} /> Include optional checklist items</label>
+            </div>
+            <div className="flex flex-wrap gap-2" aria-label="Checklist items in this section">{reviewQuestions.map((q, i) => <button key={q.id} type="button" onClick={() => setFocusedQuestionId(q.id)} aria-current={q.id === focusedQuestion?.id ? 'step' : undefined} className="control-step">{isQuestionAnswered(sar.answers[q.id]) ? <CheckCircle2 size={13} /> : i + 1}<span>{q.code}</span></button>)}</div>
+            {!focusedQuestion && <div className="sar-glass-card p-6 rounded-xl text-sm">No required checklist items in this section. Continue to the next section, or include optional checklist items.</div>}
+            {(focusedQuestion ? [focusedQuestion] : []).map((q) => {
+              const idx = focusIndex;
               const ans = sar.answers[q.id];
               const answered = isQuestionAnswered(ans);
               const chainCfg = getDetailedQuestionChainConfig(
@@ -807,7 +843,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="px-2 py-0.5 rounded-md bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-950 text-[10px] font-mono font-bold tabular-nums">
-                        Question {idx + 1} of {currentModuleQuestions.length}
+                        Checklist item {idx + 1} of {reviewQuestions.length}
                       </span>
                     </div>
 
@@ -856,15 +892,24 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
                   )}
 
                   {/* Primary Control Input */}
-                  {renderPrimaryControl(q)}
+                  <fieldset disabled={sar.status === 'submitted'}>{renderPrimaryControl(q)}</fieldset>
+                  {ans?.value === 'not_applicable' && <label className="block mt-3 text-xs">Why does this checklist requirement not apply?<textarea maxLength={4000} className="w-full border rounded-lg p-3 mt-2 bg-[var(--bg-surface)]" aria-label={`Justification for ${q.code}`} value={ans.naReason || ''} disabled={sar.status === 'submitted'} onChange={e => onAnswerQuestion(q.id, ans.value, { naReason: e.target.value })} /></label>}
 
                   {/* Dynamic Connected Follow-up Checks & Side-by-Side Threads */}
-                  {renderChainedFollowUps(q)}
+                  <details className="mt-4 text-xs text-[var(--text-muted)]"><summary className="cursor-pointer">Additional verification & per-user checks</summary><fieldset disabled={sar.status === 'submitted'}>{renderChainedFollowUps(q)}</fieldset></details>
+                  <details className="mt-4 text-xs text-[var(--text-muted)]"><summary className="cursor-pointer">Evidence or implementation note</summary><textarea maxLength={4000} className="mt-2 w-full min-h-20 p-3 border rounded-xl bg-[var(--bg-surface)]" aria-label={`Evidence for ${q.code}`} value={ans?.comment || ''} disabled={sar.status === 'submitted'} onChange={e => onAnswerQuestion(q.id, ans?.value, { comment: e.target.value })} placeholder="Reference a diagram, policy, or implementation owner." /></details>
+                  <div className="flex justify-between items-center gap-3 mt-6 pt-4 border-t border-zinc-200">
+                    <button type="button" className="scope-back" disabled={idx === 0} onClick={() => setFocusedQuestionId(reviewQuestions[idx - 1].id)}><ArrowLeft size={15} /> Previous item</button>
+                    {idx < reviewQuestions.length - 1 && <button type="button" className="sar-glass-primary-btn px-4 py-2 rounded-lg text-xs" disabled={requiredIds.has(q.id) && !answered} onClick={() => setFocusedQuestionId(reviewQuestions[idx + 1].id)}>Next item <ArrowRight className="inline ml-2" size={14} /></button>}
+                  </div>
                 </div>
               );
             })}
           </div>
 
+          {currentModule?.code === 'M2' && <ArchitectureContextEditor sar={sar} section="identity" onAnswer={onAnswerQuestion} />}
+          {(currentModule?.code === 'M5' || currentModule?.code === 'M6') && <ArchitectureContextEditor sar={sar} section="integration" onAnswer={onAnswerQuestion} />}
+          {(currentModule?.code === 'M3' || currentModule?.code === 'M11') && <ArchitectureContextEditor sar={sar} section="hosting" onAnswer={onAnswerQuestion} />}
           {/* Module Repeater Table (e.g., Firewall Rules, API Endpoints, Integrations) */}
           {currentModuleDef?.repeaterTable && currentModuleDef.repeaterTable !== 'servers' && (
             <RepeaterTableEditors
@@ -883,7 +928,7 @@ export const DetailedModulesView: React.FC<DetailedModulesViewProps> = ({
           >
             <div className="text-xs text-zinc-600 dark:text-zinc-400 font-mono tabular-nums">
               Section {currentModuleIndex + 1}/{activeModules.length} ·{' '}
-              {currentModuleAnsweredCount}/{currentModuleQuestions.length} Answered
+              {currentModuleAnsweredCount}/{reviewQuestions.length} Answered
             </div>
 
             <div className="flex items-center gap-2.5 w-full sm:w-auto justify-end">
